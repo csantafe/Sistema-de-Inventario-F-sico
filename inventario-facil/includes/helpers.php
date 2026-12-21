@@ -1,0 +1,305 @@
+<?php
+/**
+ * Utilidades compartidas: permisos, nonces, validaciones, ajustes y bitácora.
+ */
+if ( ! defined( 'ABSPATH' ) ) { exit; }
+
+const INVFACIL_DB_VERSION = '7.0';
+
+// ========================================================================
+// ESTADOS
+// ========================================================================
+
+/** Estados en los que un inventario ya fue levantado y cerrado. */
+function invfacil_estados_cerrados() {
+    return array( 'enviado_azsign', 'finalizado' );
+}
+
+function invfacil_estado_es_cerrado( $estado ) {
+    return in_array( $estado, invfacil_estados_cerrados(), true );
+}
+
+/** Fragmento SQL seguro (valores fijos) para usar en IN (...). */
+function invfacil_sql_estados_cerrados() {
+    return "'" . implode( "','", invfacil_estados_cerrados() ) . "'";
+}
+
+// ========================================================================
+// AJUSTES (AZSign es opcional)
+// ========================================================================
+
+function invfacil_get_option( $clave, $defecto = '' ) {
+    $opciones = get_option( 'invfacil_settings', array() );
+    return ( is_array( $opciones ) && isset( $opciones[ $clave ] ) ) ? $opciones[ $clave ] : $defecto;
+}
+
+/** ¿La integración con firma electrónica está habilitada? Desactivada por defecto. */
+function invfacil_azsign_activo() {
+    if ( defined( 'INVFACIL_AZSIGN_ENABLED' ) ) {
+        return (bool) INVFACIL_AZSIGN_ENABLED;
+    }
+    return invfacil_get_option( 'azsign_activo', '0' ) === '1';
+}
+
+/**
+ * Credenciales de AZSign. Las constantes definidas en wp-config.php
+ * tienen prioridad sobre lo guardado en la base de datos.
+ */
+function invfacil_azsign_credencial( $clave ) {
+    $constantes = array(
+        'url'        => 'INVFACIL_AZSIGN_URL',
+        'aplicativo' => 'INVFACIL_AZSIGN_APLICATIVO',
+        'password'   => 'INVFACIL_AZSIGN_PASSWORD',
+        'cuenta'     => 'INVFACIL_AZSIGN_CUENTA',
+        'grupo'      => 'INVFACIL_AZSIGN_GRUPO',
+    );
+    if ( isset( $constantes[ $clave ] ) && defined( $constantes[ $clave ] ) ) {
+        return constant( $constantes[ $clave ] );
+    }
+    $defecto = ( $clave === 'url' ) ? 'https://azsign.analitica.com.co/WebServices/SOAP/' : '';
+    return invfacil_get_option( 'azsign_' . $clave, $defecto );
+}
+
+/** Diferencia máxima que se considera redondeo y no una diferencia real de conteo. */
+function invfacil_tolerancia_conteo() {
+    $valor = floatval( invfacil_get_option( 'tolerancia_conteo', '0.3' ) );
+    return (float) apply_filters( 'invfacil_tolerancia_conteo', max( 0, $valor ) );
+}
+
+// ========================================================================
+// ROLES Y PERMISOS
+// ========================================================================
+
+function invfacil_tiene_rol( $roles, $user = null ) {
+    $user = $user ? $user : wp_get_current_user();
+    if ( ! $user || ! $user->exists() ) { return false; }
+    return (bool) array_intersect( (array) $roles, (array) $user->roles );
+}
+
+function invfacil_es_admin( $user = null ) {
+    return invfacil_tiene_rol( array( 'administrator', 'invfacil_admin' ), $user );
+}
+
+function invfacil_es_auditor( $user = null ) {
+    return invfacil_tiene_rol( array( 'administrator', 'invfacil_auditor' ), $user );
+}
+
+/** Administradores y auditores pueden gestionar y consultar todo. */
+function invfacil_puede_gestionar( $user = null ) {
+    return invfacil_es_admin( $user ) || invfacil_es_auditor( $user );
+}
+
+function invfacil_puede_ver_conteo( $conteo ) {
+    if ( ! is_user_logged_in() || ! $conteo ) { return false; }
+    $uid = get_current_user_id();
+    return invfacil_puede_gestionar()
+        || intval( $conteo->verificador_id ) === $uid
+        || intval( $conteo->jefe_id ) === $uid;
+}
+
+function invfacil_puede_ver_traslado( $traslado ) {
+    if ( ! is_user_logged_in() || ! $traslado ) { return false; }
+    return invfacil_puede_gestionar() || intval( $traslado->elaborador_id ) === get_current_user_id();
+}
+
+function invfacil_puede_ver_recepcion( $rec ) {
+    if ( ! is_user_logged_in() || ! $rec ) { return false; }
+    $uid = get_current_user_id();
+    return invfacil_puede_gestionar()
+        || intval( $rec->receptor_id ) === $uid
+        || intval( $rec->entregador_id ) === $uid;
+}
+
+/** Corta la ejecución de una pantalla de wp-admin si el usuario no puede gestionar. */
+function invfacil_exigir_gestion_admin() {
+    if ( ! is_user_logged_in() || ! invfacil_puede_gestionar() ) {
+        wp_die( esc_html__( 'No tienes permisos suficientes para acceder a esta página.', 'inventario-facil' ), '', array( 'response' => 403 ) );
+    }
+}
+
+// ========================================================================
+// NONCES
+// ========================================================================
+
+function invfacil_campo_nonce( $accion ) {
+    return '<input type="hidden" name="invfacil_nonce" value="' . esc_attr( wp_create_nonce( 'invfacil_' . $accion ) ) . '">';
+}
+
+/** Verifica el nonce enviado por POST o GET. */
+function invfacil_nonce_valido( $accion ) {
+    $nonce = '';
+    if ( isset( $_REQUEST['invfacil_nonce'] ) ) {
+        $nonce = sanitize_text_field( wp_unslash( $_REQUEST['invfacil_nonce'] ) );
+    }
+    return $nonce !== '' && wp_verify_nonce( $nonce, 'invfacil_' . $accion ) !== false;
+}
+
+/** URL de acción por GET protegida con nonce. */
+function invfacil_url_accion( $accion, $args = array(), $base = '' ) {
+    $base = $base ? $base : ( is_admin() ? admin_url( 'admin.php' ) : remove_query_arg( array( 'borrar', 'anular', 'del_punto', 'borrar_conv', 'invfacil_nonce' ) ) );
+    return esc_url( wp_nonce_url( add_query_arg( $args, $base ), 'invfacil_' . $accion, 'invfacil_nonce' ) );
+}
+
+// ========================================================================
+// MENSAJES
+// ========================================================================
+
+function invfacil_aviso( $texto, $tipo = 'ok' ) {
+    $clases = array( 'ok' => 'inv-msj-ok', 'warn' => 'inv-msj-warn', 'error' => 'inv-msj-error' );
+    $clase  = isset( $clases[ $tipo ] ) ? $clases[ $tipo ] : $clases['ok'];
+    return '<div class="' . esc_attr( $clase ) . '" role="status">' . wp_kses_post( $texto ) . '</div>';
+}
+
+/** Evita reenvíos del formulario al recargar la página. */
+function invfacil_script_limpiar_historial( $quitar_query = false ) {
+    $url = $quitar_query ? 'window.location.href.split("?")[0]' : 'window.location.href';
+    return '<script>if (window.history.replaceState) { window.history.replaceState(null, null, ' . $url . '); }</script>';
+}
+
+// ========================================================================
+// VALIDACIONES
+// ========================================================================
+
+/**
+ * Convierte "1,5", "1.5", "1.234,56" o "1,234.56" en float.
+ */
+function invfacil_parse_numero( $valor ) {
+    $limpio = preg_replace( '/[^\d.,-]/', '', (string) $valor );
+    if ( $limpio === '' || $limpio === '-' ) { return 0.0; }
+
+    $ultimo_punto = strrpos( $limpio, '.' );
+    $ultima_coma  = strrpos( $limpio, ',' );
+
+    if ( $ultimo_punto !== false && $ultima_coma !== false ) {
+        if ( $ultima_coma > $ultimo_punto ) {
+            $limpio = str_replace( '.', '', $limpio );
+            $limpio = str_replace( ',', '.', $limpio );
+        } else {
+            $limpio = str_replace( ',', '', $limpio );
+        }
+    } else {
+        $limpio = str_replace( ',', '.', $limpio );
+    }
+    return floatval( $limpio );
+}
+
+/** Cantidad no negativa y acotada. */
+function invfacil_parse_cantidad( $valor ) {
+    $n = invfacil_parse_numero( $valor );
+    if ( $n < 0 ) { $n = 0; }
+    if ( $n > 99999999 ) { $n = 99999999; }
+    return round( $n, 3 );
+}
+
+/** Acepta solo fechas Y-m-d reales; si no, devuelve null. */
+function invfacil_parse_fecha( $valor ) {
+    $valor = sanitize_text_field( (string) $valor );
+    if ( ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $valor ) ) { return null; }
+    $partes = explode( '-', $valor );
+    return checkdate( (int) $partes[1], (int) $partes[2], (int) $partes[0] ) ? $valor : null;
+}
+
+/**
+ * Valida una firma enviada como data URI PNG (canvas). Devuelve el data URI
+ * normalizado o false si no es una imagen PNG válida y razonable.
+ */
+function invfacil_validar_firma( $data_uri ) {
+    if ( ! is_string( $data_uri ) ) { return false; }
+    $data_uri = trim( $data_uri );
+    if ( strlen( $data_uri ) < 500 || strlen( $data_uri ) > 700000 ) { return false; }
+    if ( ! preg_match( '#^data:image/png;base64,([A-Za-z0-9+/=]+)$#', $data_uri, $m ) ) { return false; }
+
+    $binario = base64_decode( $m[1], true );
+    if ( $binario === false ) { return false; }
+
+    $info = @getimagesizefromstring( $binario );
+    if ( ! $info || $info[2] !== IMAGETYPE_PNG ) { return false; }
+    if ( $info[0] < 50 || $info[1] < 20 || $info[0] > 4000 || $info[1] > 4000 ) { return false; }
+
+    return $data_uri;
+}
+
+/** Valida un archivo CSV/XML subido: error de carga, tamaño y extensión. */
+function invfacil_validar_subida( $clave, $extensiones, $max_mb = 10 ) {
+    if ( empty( $_FILES[ $clave ] ) || ! isset( $_FILES[ $clave ]['error'] ) ) {
+        return new WP_Error( 'sin_archivo', 'No se recibió ningún archivo.' );
+    }
+    $f = $_FILES[ $clave ];
+    if ( $f['error'] !== UPLOAD_ERR_OK ) {
+        return new WP_Error( 'error_subida', 'Error al subir el archivo (código ' . intval( $f['error'] ) . ').' );
+    }
+    if ( $f['size'] <= 0 || $f['size'] > $max_mb * 1024 * 1024 ) {
+        return new WP_Error( 'tamano', 'El archivo está vacío o supera los ' . intval( $max_mb ) . ' MB.' );
+    }
+    $ext = strtolower( pathinfo( sanitize_file_name( $f['name'] ), PATHINFO_EXTENSION ) );
+    if ( ! in_array( $ext, (array) $extensiones, true ) ) {
+        return new WP_Error( 'extension', 'Tipo de archivo no permitido. Se esperaba: ' . implode( ', ', (array) $extensiones ) . '.' );
+    }
+    if ( ! is_uploaded_file( $f['tmp_name'] ) ) {
+        return new WP_Error( 'origen', 'Archivo de origen no válido.' );
+    }
+    return $f['tmp_name'];
+}
+
+/** Detecta el separador (coma, punto y coma o tabulador) de un CSV abierto. */
+function invfacil_detectar_delimitador( $handle ) {
+    $primera = fgets( $handle );
+    rewind( $handle );
+    if ( $primera === false ) { return ','; }
+    if ( strpos( $primera, ';' ) !== false ) { return ';'; }
+    if ( strpos( $primera, "\t" ) !== false ) { return "\t"; }
+    return ',';
+}
+
+function invfacil_texto_utf8( $texto ) {
+    $texto = preg_replace( '/^\xEF\xBB\xBF/', '', (string) $texto );
+    $texto = mb_convert_encoding( trim( $texto ), 'UTF-8', 'UTF-8, ISO-8859-1, Windows-1252' );
+    return sanitize_text_field( $texto );
+}
+
+/** Evita que una celda se interprete como fórmula al abrir el CSV en Excel. */
+function invfacil_csv_seguro( $valor ) {
+    $valor = (string) $valor;
+    if ( $valor !== '' && strpos( "=+-@\t\r", $valor[0] ) !== false && ! is_numeric( $valor ) ) {
+        return "'" . $valor;
+    }
+    return $valor;
+}
+
+// ========================================================================
+// ORIGEN DE LA PETICIÓN / BITÁCORA
+// ========================================================================
+
+function invfacil_ip_cliente() {
+    $ip = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
+    // Solo se confía en X-Forwarded-For si el sitio lo declara (detrás de un proxy propio).
+    if ( defined( 'INVFACIL_CONFIAR_PROXY' ) && INVFACIL_CONFIAR_PROXY && ! empty( $_SERVER['HTTP_X_FORWARDED_FOR'] ) ) {
+        $lista = explode( ',', sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_FORWARDED_FOR'] ) ) );
+        $candidata = trim( $lista[0] );
+        if ( filter_var( $candidata, FILTER_VALIDATE_IP ) ) { $ip = $candidata; }
+    }
+    return filter_var( $ip, FILTER_VALIDATE_IP ) ? $ip : '0.0.0.0';
+}
+
+function invfacil_registrar_bitacora( $accion ) {
+    if ( ! is_user_logged_in() ) { return; }
+
+    global $wpdb;
+    $tabla = $wpdb->prefix . 'invfacil_bitacora';
+    $user  = wp_get_current_user();
+
+    $wpdb->insert( $tabla, array(
+        'usuario'    => $user->user_login,
+        'rol'        => implode( ', ', $user->roles ),
+        'ip'         => invfacil_ip_cliente(),
+        'accion'     => sanitize_text_field( $accion ),
+        'fecha_hora' => current_time( 'mysql' ),
+    ) );
+}
+
+/** Nombre legible de un usuario (nombre y apellido, o display_name). */
+function invfacil_nombre_usuario( $user ) {
+    if ( ! $user ) { return ''; }
+    $nombre = trim( $user->first_name . ' ' . $user->last_name );
+    return $nombre !== '' ? $nombre : $user->display_name;
+}

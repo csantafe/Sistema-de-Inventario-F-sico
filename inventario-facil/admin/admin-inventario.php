@@ -2,151 +2,128 @@
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
 function invfacil_pantalla_admin() {
+    invfacil_exigir_gestion_admin();
+
     global $wpdb;
     $tabla_conteos  = $wpdb->prefix . 'invfacil_conteos';
     $tabla_items    = $wpdb->prefix . 'invfacil_conteo_items';
     $tabla_puntos   = $wpdb->prefix . 'invfacil_puntos';
-    $tabla_prod_erp = $wpdb->prefix . 'invfacil_productos_erp'; 
-    $mensaje = '';
+    $tabla_prod_erp = $wpdb->prefix . 'invfacil_productos_erp';
+    $mensaje  = '';
+    $expirado = '<div class="notice notice-warning"><p>La sesión del formulario expiró. Recargue la página e intente de nuevo.</p></div>';
+    $es_post  = ( 'POST' === $_SERVER['REQUEST_METHOD'] );
 
-    // ========================================================================
-    // A. CARGA DE BASE MAESTRA GLOBAL (DETECCIÓN INTELIGENTE)
-    // ========================================================================
-    if ( isset($_POST['cargar_maestra']) && isset($_FILES['csv_maestra']) ) {
-        $file = $_FILES['csv_maestra']['tmp_name'];
-        $cargados = 0;
-        
-        $handle = fopen($file, "r");
-        if ($handle !== FALSE) {
-            // Detectar separador (Coma, Punto y Coma, o Tabulador)
-            $delimiter = ',';
-            $first_line = fgets($handle);
-            if (strpos($first_line, ';') !== false) { $delimiter = ';'; }
-            elseif (strpos($first_line, "\t") !== false) { $delimiter = "\t"; }
-            rewind($handle);
-            
-            if(isset($_POST['reemplazar_maestra'])) { $wpdb->query("TRUNCATE TABLE $tabla_prod_erp"); }
-            
-            while (($data = fgetcsv($handle, 10000, $delimiter)) !== FALSE) {
-                if ( isset($data[0]) && isset($data[1]) ) {
-                    // Limpieza de caracteres y codificación
-                    $cod = sanitize_text_field(preg_replace('/\xEF\xBB\xBF/', '', mb_convert_encoding(trim($data[0]), 'UTF-8', 'UTF-8, ISO-8859-1, Windows-1252')));
-                    $nom = sanitize_text_field(mb_convert_encoding(trim($data[1]), 'UTF-8', 'UTF-8, ISO-8859-1, Windows-1252'));
-                    
-                    if (!empty($nom) && strtolower($cod) !== 'codigo' && strtolower($cod) !== 'código bodega') {
-                        $wpdb->query($wpdb->prepare("REPLACE INTO $tabla_prod_erp (codigo, nombre) VALUES (%s, %s)", $cod, $nom));
-                        $cargados++;
-                    }
-                }
+    // A. Carga de base maestra
+    if ( $es_post && isset($_POST['cargar_maestra']) ) {
+        $archivo = invfacil_validar_subida( 'csv_maestra', array('csv','txt'), 20 );
+        if ( ! invfacil_nonce_valido('admin_inv') ) { $mensaje .= $expirado; }
+        elseif ( is_wp_error($archivo) ) { $mensaje .= '<div class="notice notice-error"><p>' . esc_html($archivo->get_error_message()) . '</p></div>'; }
+        else {
+            $filas = invfacil_leer_csv_productos( $archivo );
+            $wpdb->query('START TRANSACTION');
+            if ( isset($_POST['reemplazar_maestra']) ) { $wpdb->query("DELETE FROM $tabla_prod_erp"); }
+            foreach ( $filas as $f ) {
+                $wpdb->query( $wpdb->prepare("REPLACE INTO $tabla_prod_erp (codigo, nombre) VALUES (%s, %s)", $f['codigo'], $f['nombre']) );
             }
-            fclose($handle);
-            $mensaje .= "<div class='notice notice-success is-dismissible'><p><strong>Base Maestra Actualizada:</strong> $cargados productos.</p></div>";
-            if(function_exists('invfacil_registrar_bitacora')) invfacil_registrar_bitacora("Actualizó la Base Maestra de Productos ($cargados ítems)");
+            $wpdb->query('COMMIT');
+            $mensaje .= '<div class="notice notice-success is-dismissible"><p><strong>Base Maestra Actualizada:</strong> ' . count($filas) . ' productos.</p></div>';
+            invfacil_registrar_bitacora('Actualizó la Base Maestra de Productos (' . count($filas) . ' ítems)');
         }
     }
 
-    // ========================================================================
-    // B. ASIGNAR INVENTARIO (DETECCIÓN INTELIGENTE + BLINDAJE MYSQL)
-    // ========================================================================
-    if ( isset($_POST['invfacil_asignar']) ) {
-        $punto_id = intval($_POST['punto_id']);
-        $verificador_id = intval($_POST['verificador_id']);
-        $jefe_id = intval($_POST['jefe_id']);
-        
-        // Blindaje MySQL: Declarar la fecha exacta y mostrar errores si falla
-        $wpdb->show_errors();
-        $wpdb->insert($tabla_conteos, array(
-            'punto_id'         => $punto_id, 
-            'verificador_id'   => $verificador_id, 
-            'jefe_id'          => $jefe_id, 
-            'fecha_asignacion' => current_time('mysql'), 
-            'estado'           => 'pendiente', 
-            'intento'          => 1
-        ));
-        $conteo_id = $wpdb->insert_id;
+    // B. Asignar inventario
+    if ( $es_post && isset($_POST['invfacil_asignar']) ) {
+        $punto_id       = absint($_POST['punto_id']);
+        $verificador_id = absint($_POST['verificador_id']);
+        $jefe_id        = absint($_POST['jefe_id']);
+        $archivo        = invfacil_validar_subida( 'csv_productos', array('csv','txt'), 20 );
+        $nombre_punto   = $wpdb->get_var( $wpdb->prepare("SELECT nombre_punto FROM $tabla_puntos WHERE id = %d", $punto_id) );
 
-        if ( isset($_FILES['csv_productos']) && $_FILES['csv_productos']['size'] > 0 && $conteo_id > 0 ) {
-            $file = $_FILES['csv_productos']['tmp_name'];
-            
-            $handle = fopen($file, "r");
-            if ($handle !== FALSE) {
-                $delimiter = ',';
-                $first_line = fgets($handle);
-                if (strpos($first_line, ';') !== false) { $delimiter = ';'; }
-                elseif (strpos($first_line, "\t") !== false) { $delimiter = "\t"; }
-                rewind($handle);
-
-                while (($data = fgetcsv($handle, 10000, $delimiter)) !== FALSE) {
-                    if ( isset($data[0]) && isset($data[1]) ) {
-                        $cod = sanitize_text_field(preg_replace('/\xEF\xBB\xBF/', '', mb_convert_encoding(trim($data[0]), 'UTF-8', 'UTF-8, ISO-8859-1, Windows-1252')));
-                        $nom = sanitize_text_field(mb_convert_encoding(trim($data[1]), 'UTF-8', 'UTF-8, ISO-8859-1, Windows-1252'));
-                        
-                        if (empty($nom) || strtolower($cod) === 'codigo' || strtolower($cod) === 'código bodega') continue;
-
-                        $cant_raw = isset($data[2]) ? str_replace(',', '.', trim($data[2])) : '0';
-                        $cant_esp = floatval($cant_raw);
-                        
-                        $unidad_sys = 'Unidad';
-                        if (isset($data[3]) && trim($data[3]) !== '') {
-                            $unidad_sys = ucfirst(strtolower(sanitize_text_field(trim($data[3]))));
-                        }
-                        
-                        // Blindaje MySQL: Incluir 'cantidad_ingresada' para evitar rechazos
-                        $wpdb->insert($tabla_items, array(
-                            'conteo_id'         => $conteo_id,
-                            'codigo'            => $cod,
-                            'nombre_producto'   => $nom,
-                            'cantidad_esperada' => $cant_esp,
-                            'unidad_sistema'    => $unidad_sys,
-                            'cantidad_ingresada'=> 0, 
-                            'unidad_conteo'     => 'Unidad',
-                            'cantidad'          => 0 
-                        ));
-                    }
+        if ( ! invfacil_nonce_valido('admin_inv') ) { $mensaje .= $expirado; }
+        elseif ( ! $nombre_punto || ! invfacil_tiene_rol('invfacil_verificador', get_userdata($verificador_id)) || ! invfacil_tiene_rol('invfacil_jefe', get_userdata($jefe_id)) ) {
+            $mensaje .= '<div class="notice notice-warning"><p>Seleccione una sede, un verificador y un jefe de punto válidos.</p></div>';
+        } elseif ( is_wp_error($archivo) ) {
+            $mensaje .= '<div class="notice notice-error"><p>' . esc_html($archivo->get_error_message()) . '</p></div>';
+        } else {
+            $filas = invfacil_leer_csv_productos( $archivo );
+            if ( empty($filas) ) {
+                $mensaje .= '<div class="notice notice-warning"><p>El archivo no contiene productos válidos.</p></div>';
+            } else {
+                $wpdb->query('START TRANSACTION');
+                $ok = false !== $wpdb->insert($tabla_conteos, array(
+                    'punto_id' => $punto_id, 'verificador_id' => $verificador_id, 'jefe_id' => $jefe_id,
+                    'fecha_asignacion' => current_time('mysql'), 'estado' => 'pendiente', 'intento' => 1
+                ));
+                $conteo_id = (int) $wpdb->insert_id;
+                foreach ( $filas as $f ) {
+                    if ( ! $ok ) { break; }
+                    $ok = false !== $wpdb->insert($tabla_items, array(
+                        'conteo_id' => $conteo_id, 'codigo' => $f['codigo'], 'nombre_producto' => $f['nombre'],
+                        'cantidad_esperada' => $f['cantidad'], 'unidad_sistema' => $f['unidad'],
+                        'cantidad_ingresada' => 0, 'unidad_conteo' => $f['unidad'], 'cantidad' => 0
+                    ));
                 }
-                fclose($handle);
+                if ( $ok && $conteo_id ) {
+                    $wpdb->query('COMMIT');
+                    $mensaje .= '<div class="notice notice-success is-dismissible"><p>Asignación creada y enviada al Verificador (' . count($filas) . ' productos).</p></div>';
+                    $v_user = get_userdata($verificador_id);
+                    invfacil_registrar_bitacora("Asignó inventario al verificador '" . ($v_user ? $v_user->display_name : '') . "' para la sede '$nombre_punto'");
+                } else {
+                    $wpdb->query('ROLLBACK');
+                    $mensaje .= '<div class="notice notice-error"><p>No se pudo crear la asignación.</p></div>';
+                }
             }
         }
-        
-        $mensaje .= '<div class="notice notice-success is-dismissible"><p>Asignación creada y enviada al Verificador.</p></div>';
-        $nombre_punto = $wpdb->get_var($wpdb->prepare("SELECT nombre_punto FROM $tabla_puntos WHERE id = %d", $punto_id));
-        $v_user = get_userdata($verificador_id);
-        if(function_exists('invfacil_registrar_bitacora')) invfacil_registrar_bitacora("Asignó inventario al verificador '".($v_user ? $v_user->display_name : '')."' para la sede '$nombre_punto'");
     }
 
-    // ========================================================================
-    // C. ACTUALIZACIÓN, BORRADO Y ANULACIÓN
-    // ========================================================================
-    if ( isset($_POST['invfacil_actualizar']) ) {
-        $conteo_id_edit = intval($_POST['conteo_id']);
-        $wpdb->update($tabla_conteos, array(
-            'verificador_id' => intval($_POST['verificador_id']), 
-            'jefe_id' => intval($_POST['jefe_id']), 
-            'azsign_acuerdo_id' => sanitize_text_field($_POST['azsign_acuerdo_id'])
-        ), array( 'id' => $conteo_id_edit ));
-        $mensaje .= '<div class="notice notice-success is-dismissible"><p>Asignación actualizada.</p></div>';
+    // C. Actualización, borrado y anulación
+    if ( $es_post && isset($_POST['invfacil_actualizar']) ) {
+        if ( ! invfacil_nonce_valido('admin_inv') ) { $mensaje .= $expirado; }
+        else {
+            $conteo_id_edit = absint($_POST['conteo_id']);
+            $wpdb->query( $wpdb->prepare(
+                "UPDATE $tabla_conteos SET verificador_id = %d, jefe_id = %d WHERE id = %d AND estado = 'pendiente'",
+                absint($_POST['verificador_id']), absint($_POST['jefe_id']), $conteo_id_edit
+            ) );
+            invfacil_registrar_bitacora("Modificó la asignación de inventario #$conteo_id_edit");
+            $mensaje .= '<div class="notice notice-success is-dismissible"><p>Asignación actualizada.</p></div>';
+        }
     }
 
     if ( isset($_GET['borrar']) ) {
-        $borrar_id = intval($_GET['borrar']);
-        $wpdb->delete($tabla_items, array('conteo_id' => $borrar_id));
-        $wpdb->delete($tabla_conteos, array('id' => $borrar_id));
-        $mensaje .= '<div class="notice notice-success is-dismissible"><p>Registro borrado.</p></div>';
+        if ( ! invfacil_nonce_valido('admin_conteo') ) { $mensaje .= $expirado; }
+        else {
+            $borrar_id = absint($_GET['borrar']);
+            $estado = $wpdb->get_var( $wpdb->prepare("SELECT estado FROM $tabla_conteos WHERE id = %d", $borrar_id) );
+            if ( ! $estado || invfacil_estado_es_cerrado($estado) ) {
+                $mensaje .= '<div class="notice notice-warning"><p>Los inventarios terminados no se pueden borrar.</p></div>';
+            } else {
+                $wpdb->delete($tabla_items, array('conteo_id' => $borrar_id));
+                $wpdb->delete($tabla_conteos, array('id' => $borrar_id));
+                invfacil_registrar_bitacora("Borró el registro de inventario #$borrar_id");
+                $mensaje .= '<div class="notice notice-success is-dismissible"><p>Registro borrado.</p></div>';
+            }
+        }
     }
 
     if ( isset($_GET['anular']) ) {
-        $anular_id = intval($_GET['anular']);
-        $wpdb->update($tabla_conteos, array('estado' => 'anulado'), array('id' => $anular_id));
-        $mensaje .= '<div class="notice notice-success is-dismissible"><p>Asignación anulada.</p></div>';
+        if ( ! invfacil_nonce_valido('admin_conteo') ) { $mensaje .= $expirado; }
+        else {
+            $anular_id = absint($_GET['anular']);
+            $wpdb->query( $wpdb->prepare("UPDATE $tabla_conteos SET estado = 'anulado' WHERE id = %d AND estado = 'pendiente'", $anular_id) );
+            invfacil_registrar_bitacora("Anuló la asignación de inventario #$anular_id");
+            $mensaje .= '<div class="notice notice-success is-dismissible"><p>Asignación anulada.</p></div>';
+        }
     }
 
-    // Consultas para la Vista
-    $puntos = $wpdb->get_results("SELECT * FROM $tabla_puntos ORDER BY nombre_punto ASC");
-    $verificadores = get_users(array());
-    $jefes = get_users(array('role' => 'invfacil_jefe'));
-    $conteos = $wpdb->get_results("SELECT * FROM $tabla_conteos ORDER BY fecha_asignacion DESC");
+    // Consultas para la vista
+    $puntos        = $wpdb->get_results("SELECT * FROM $tabla_puntos ORDER BY nombre_punto ASC");
+    $verificadores = get_users( array('role' => 'invfacil_verificador') );
+    $jefes         = get_users( array('role' => 'invfacil_jefe') );
+    $conteos       = $wpdb->get_results("SELECT * FROM $tabla_conteos WHERE estado NOT IN (" . invfacil_sql_estados_cerrados() . ") ORDER BY fecha_asignacion DESC LIMIT 300");
     $total_maestra = $wpdb->get_var("SELECT COUNT(*) FROM $tabla_prod_erp");
-    
+    $nonce_campo   = invfacil_campo_nonce('admin_inv');
+
     ?>
     <style>
         .inv-wrap { max-width: 1000px; margin-top: 20px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
@@ -164,12 +141,13 @@ function invfacil_pantalla_admin() {
 
     <div class="wrap inv-wrap">
         <h1 style="font-size: 28px; margin-bottom: 20px;">Control de Inventarios</h1>
-        <?php echo $mensaje; ?>
+        <?php echo wp_kses_post($mensaje); ?>
 
         <div class="inv-card" style="border-left: 5px solid #007cba;">
             <h2>📚 Base Maestra Consolidada</h2>
             <form method="post" enctype="multipart/form-data" class="inv-row" style="align-items: center;">
-                <div class="inv-col"><input type="file" name="csv_maestra" accept=".csv" required class="inv-input"></div>
+                <?php echo $nonce_campo; ?>
+                <div class="inv-col"><input type="file" name="csv_maestra" accept=".csv,.txt" required class="inv-input"></div>
                 <div class="inv-col" style="flex: 0.8;"><label><input type="checkbox" name="reemplazar_maestra" value="1"> Reemplazar lista</label></div>
                 <div class="inv-col" style="flex: 0.5;"><button type="submit" name="cargar_maestra" class="button button-primary">Cargar</button></div>
             </form>
@@ -177,45 +155,26 @@ function invfacil_pantalla_admin() {
         </div>
 
         <?php if ( isset($_GET['editar']) ) : 
-            $edit_id = intval($_GET['editar']);
+            $edit_id = absint($_GET['editar']);
             $conteo_a_editar = $wpdb->get_row($wpdb->prepare("SELECT * FROM $tabla_conteos WHERE id = %d", $edit_id));
             if($conteo_a_editar):
         ?>
             <div class="inv-card" style="border-top: 4px solid #d63638;">
-                <h2>✏️ Modificar Asignación #<?php echo $edit_id; ?></h2>
+                <h2>✏️ Modificar Asignación #<?php echo (int) $edit_id; ?></h2>
                 <form method="post" action="?page=invfacil-admin">
-                    <input type="hidden" name="conteo_id" value="<?php echo $edit_id; ?>">
+                    <?php echo $nonce_campo; ?>
+                    <input type="hidden" name="conteo_id" value="<?php echo (int) $edit_id; ?>">
                     <div class="inv-row">
                         <div class="inv-col">
                             <label class="inv-label">Verificador</label>
                             <select name="verificador_id" class="inv-select" required>
-                                <?php foreach ( $verificadores as $v ) {
-                                    $nombre_v = trim($v->first_name . ' ' . $v->last_name);
-                                    $nombre_v = !empty($nombre_v) ? $nombre_v : $v->display_name;
-                                    // Para el formulario de Editar:
-                                    if(isset($conteo_a_editar)) {
-                                        echo "<option value='{$v->ID}' ".selected($conteo_a_editar->verificador_id, $v->ID, false).">{$nombre_v}</option>";
-                                    } else {
-                                    // Para el formulario de Nueva Asignación:
-                                        echo "<option value='{$v->ID}'>{$nombre_v}</option>";
-                                    }
-                                } ?>
+                                <?php foreach ( $verificadores as $v ) { echo '<option value="' . (int) $v->ID . '"' . ( isset($conteo_a_editar) ? selected($conteo_a_editar->verificador_id, $v->ID, false) : '' ) . '>' . esc_html(invfacil_nombre_usuario($v)) . '</option>'; } ?>
                             </select>
                         </div>
                         <div class="inv-col">
                             <label class="inv-label">Jefe de Punto</label>
                             <select name="jefe_id" class="inv-select" required>
-                                <?php foreach ( $jefes as $j ) {
-                                    $nombre_j = trim($j->first_name . ' ' . $j->last_name);
-                                    $nombre_j = !empty($nombre_j) ? $nombre_j : $j->display_name;
-                                    // Para el formulario de Editar:
-                                    if(isset($conteo_a_editar)) {
-                                        echo "<option value='{$j->ID}' ".selected($conteo_a_editar->jefe_id, $j->ID, false).">{$nombre_j}</option>";
-                                    } else {
-                                    // Para el formulario de Nueva Asignación:
-                                        echo "<option value='{$j->ID}'>{$nombre_j}</option>";
-                                    }
-                                } ?>
+                                <?php foreach ( $jefes as $j ) { echo '<option value="' . (int) $j->ID . '"' . ( isset($conteo_a_editar) ? selected($conteo_a_editar->jefe_id, $j->ID, false) : '' ) . '>' . esc_html(invfacil_nombre_usuario($j)) . '</option>'; } ?>
                             </select>
                         </div>
                     </div>
@@ -230,17 +189,18 @@ function invfacil_pantalla_admin() {
             <div class="inv-card">
                 <h2>📋 Nueva Asignación de Inventario</h2>
                 <form method="post" enctype="multipart/form-data">
+                    <?php echo $nonce_campo; ?>
                     <div class="inv-row">
                         <div class="inv-col">
                             <label class="inv-label">Punto de Atención</label>
                             <select name="punto_id" class="inv-select" required>
                                 <option value="">-- Seleccionar --</option>
-                                <?php foreach ( $puntos as $p ) echo "<option value='{$p->id}'>{$p->nombre_punto}</option>"; ?>
+                                <?php foreach ( $puntos as $p ) echo '<option value="' . (int) $p->id . '">' . esc_html($p->nombre_punto) . '</option>'; ?>
                             </select>
                         </div>
                         <div class="inv-col">
                             <label class="inv-label">Archivo CSV</label>
-                            <input type="file" name="csv_productos" accept=".csv" class="inv-input" required>
+                            <input type="file" name="csv_productos" accept=".csv,.txt" class="inv-input" required>
                         </div>
                     </div>
                     <div class="inv-row">
@@ -248,34 +208,14 @@ function invfacil_pantalla_admin() {
                             <label class="inv-label">Verificador</label>
                             <select name="verificador_id" class="inv-select" required>
                                 <option value="">-- Seleccionar --</option>
-                                <?php foreach ( $verificadores as $v ) {
-                                    $nombre_v = trim($v->first_name . ' ' . $v->last_name);
-                                    $nombre_v = !empty($nombre_v) ? $nombre_v : $v->display_name;
-                                    // Para el formulario de Editar:
-                                    if(isset($conteo_a_editar)) {
-                                        echo "<option value='{$v->ID}' ".selected($conteo_a_editar->verificador_id, $v->ID, false).">{$nombre_v}</option>";
-                                    } else {
-                                    // Para el formulario de Nueva Asignación:
-                                        echo "<option value='{$v->ID}'>{$nombre_v}</option>";
-                                    }
-                                } ?>
+                                <?php foreach ( $verificadores as $v ) { echo '<option value="' . (int) $v->ID . '"' . ( isset($conteo_a_editar) ? selected($conteo_a_editar->verificador_id, $v->ID, false) : '' ) . '>' . esc_html(invfacil_nombre_usuario($v)) . '</option>'; } ?>
                             </select>
                         </div>
                         <div class="inv-col">
                             <label class="inv-label">Jefe de Punto</label>
                             <select name="jefe_id" class="inv-select" required>
                                 <option value="">-- Seleccionar --</option>
-                                <?php foreach ( $jefes as $j ) {
-                                    $nombre_j = trim($j->first_name . ' ' . $j->last_name);
-                                    $nombre_j = !empty($nombre_j) ? $nombre_j : $j->display_name;
-                                    // Para el formulario de Editar:
-                                    if(isset($conteo_a_editar)) {
-                                        echo "<option value='{$j->ID}' ".selected($conteo_a_editar->jefe_id, $j->ID, false).">{$nombre_j}</option>";
-                                    } else {
-                                    // Para el formulario de Nueva Asignación:
-                                        echo "<option value='{$j->ID}'>{$nombre_j}</option>";
-                                    }
-                                } ?>
+                                <?php foreach ( $jefes as $j ) { echo '<option value="' . (int) $j->ID . '"' . ( isset($conteo_a_editar) ? selected($conteo_a_editar->jefe_id, $j->ID, false) : '' ) . '>' . esc_html(invfacil_nombre_usuario($j)) . '</option>'; } ?>
                             </select>
                         </div>
                     </div>
@@ -292,18 +232,17 @@ function invfacil_pantalla_admin() {
                 </thead>
                 <tbody>
                     <?php if($conteos): foreach($conteos as $c): 
-                        if ($c->estado == 'enviado_azsign') continue;
-                        $pto = $wpdb->get_row($wpdb->prepare("SELECT nombre_punto FROM $tabla_puntos WHERE id = %d", $c->punto_id));
+                                                $pto = $wpdb->get_row($wpdb->prepare("SELECT nombre_punto FROM $tabla_puntos WHERE id = %d", $c->punto_id));
                         $v_user = get_userdata(intval($c->verificador_id));
                     ?>
                     <tr>
                         <td><?php echo date('d/m/Y', strtotime($c->fecha_asignacion)); ?></td>
-                        <td><strong><?php echo $pto ? $pto->nombre_punto : 'N/A'; ?></strong></td>
-                        <td><?php echo $v_user ? $v_user->display_name : 'N/A'; ?></td>
-                        <td><span class="badge-pendiente">Intento <?php echo $c->intento; ?></span></td>
+                        <td><strong><?php echo $pto ? esc_html($pto->nombre_punto) : 'N/A'; ?></strong></td>
+                        <td><?php echo $v_user ? esc_html($v_user->display_name) : 'N/A'; ?></td>
+                        <td><?php if ($c->estado === 'anulado') : ?><span class="badge-anulado">Anulado</span><?php else : ?><span class="badge-pendiente">Intento <?php echo (int) $c->intento; ?></span><?php endif; ?></td>
                         <td>
-                            <a href="?page=invfacil-admin&editar=<?php echo $c->id; ?>" class="button button-small">Editar</a>
-                            <a href="?page=invfacil-admin&borrar=<?php echo $c->id; ?>" style="color: #d63638; margin-left:10px; font-size:12px;" onclick="return confirm('¿Borrar?');">Borrar</a>
+                            <?php if ($c->estado === 'pendiente') : ?><a href="?page=invfacil-admin&editar=<?php echo (int) $c->id; ?>" class="button button-small">Editar</a><?php endif; ?>
+                            <a href="<?php echo invfacil_url_accion('admin_conteo', array('page' => 'invfacil-admin', 'borrar' => $c->id), admin_url('admin.php')); ?>" style="color: #d63638; margin-left:10px; font-size:12px;" onclick="return confirm('¿Borrar?');">Borrar</a>
                         </td>
                     </tr>
                     <?php endforeach; else: ?>
