@@ -41,12 +41,13 @@ function invfacil_pdf_firma( $pdf, $data_uri, $x, $y, $w, $h ) {
 
 /** Encabezado institucional común a los formatos de traslado. */
 function invfacil_pdf_encabezado_traslado( $pdf ) {
+    $f = invfacil_datos_formato();
     $y = $pdf->GetY();
     $pdf->SetFont( 'Arial', 'B', 10 );
-    $pdf->Cell( 35, 15, 'CLUB MILITAR', 1, 0, 'C' );
+    $pdf->Cell( 35, 15, invfacil_pdf_txt( mb_strtoupper( invfacil_pdf_corto( $f['organizacion'], 18 ) ) ), 1, 0, 'C' );
     $pdf->Cell( 80, 15, 'REPORTE TRASLADO DE INVENTARIOS', 1, 0, 'C' );
     $pdf->SetFont( 'Arial', '', 8 );
-    $pdf->MultiCell( 50, 5, invfacil_pdf_txt( "CÓDIGO: AB-P10-F02\nVERSION: 1\nFECHA: 25/01/2022" ), 1, 'L' );
+    $pdf->MultiCell( 50, 5, invfacil_pdf_txt( 'CÓDIGO: ' . $f['codigo'] . "\nVERSION: " . $f['version'] . "\nFECHA: " . $f['fecha'] ), 1, 'L' );
     $pdf->SetXY( $pdf->GetX(), $y + 15 );
 }
 
@@ -294,47 +295,16 @@ function invfacil_pdf_recepcion( $recepcion_id ) {
 
 /**
  * Cierra un inventario cuyo conteo ya cuadra (o ya pasó por reconteo).
- * Con AZSign activo lo envía a firmar; sin AZSign lo deja finalizado.
  *
  * @return array{ok:bool,estado:string,mensaje:string}
  */
 function invfacil_cerrar_inventario( $conteo_id ) {
     global $wpdb;
     $t_conteos = $wpdb->prefix . 'invfacil_conteos';
-    $t_puntos  = $wpdb->prefix . 'invfacil_puntos';
 
-    $conteo = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM $t_conteos WHERE id = %d", $conteo_id ) );
-    if ( ! $conteo || $conteo->estado !== 'pendiente' ) {
+    $actualizado = $wpdb->query( $wpdb->prepare( "UPDATE $t_conteos SET estado = 'finalizado' WHERE id = %d AND estado = 'pendiente'", $conteo_id ) );
+    if ( ! $actualizado ) {
         return array( 'ok' => false, 'estado' => '', 'mensaje' => 'La asignación ya fue procesada o eliminada.' );
     }
-
-    if ( ! invfacil_azsign_activo() ) {
-        $wpdb->update( $t_conteos, array( 'estado' => 'finalizado' ), array( 'id' => $conteo_id ) );
-        return array( 'ok' => true, 'estado' => 'finalizado', 'mensaje' => 'Inventario terminado. El PDF y el archivo para el ERP ya están disponibles.' );
-    }
-
-    $pdf = invfacil_pdf_inventario( $conteo_id );
-    if ( ! $pdf ) {
-        return array( 'ok' => false, 'estado' => '', 'mensaje' => 'No se pudo generar el PDF del inventario.' );
-    }
-
-    $punto  = $wpdb->get_row( $wpdb->prepare( "SELECT nombre_punto FROM $t_puntos WHERE id = %d", $conteo->punto_id ) );
-    $verif  = get_userdata( intval( $conteo->verificador_id ) );
-    $jefe   = intval( $conteo->jefe_id ) > 0 ? get_userdata( intval( $conteo->jefe_id ) ) : false;
-    $sede   = $punto ? $punto->nombre_punto : 'Sede Desconocida';
-
-    $r = invfacil_enviar_azsign(
-        base64_encode( $pdf->Output( 'S' ) ),
-        $verif ? $verif->user_email : '', $verif ? $verif->display_name : '',
-        $jefe ? $jefe->user_email : '', $jefe ? $jefe->display_name : '',
-        $sede
-    );
-
-    if ( ! $r['ok'] ) {
-        // El inventario queda pendiente para poder reintentar sin perder el conteo.
-        return array( 'ok' => false, 'estado' => '', 'mensaje' => 'No se pudo enviar a AZSign: ' . $r['error'] . ' Los datos quedaron guardados; intente de nuevo.' );
-    }
-
-    $wpdb->update( $t_conteos, array( 'estado' => 'enviado_azsign', 'azsign_acuerdo_id' => $r['acuerdo_id'] ), array( 'id' => $conteo_id ) );
-    return array( 'ok' => true, 'estado' => 'enviado_azsign', 'mensaje' => 'Inventario terminado y enviado a AZSign para firmas.' );
+    return array( 'ok' => true, 'estado' => 'finalizado', 'mensaje' => 'Inventario terminado. El PDF y el archivo para el ERP ya están disponibles.' );
 }

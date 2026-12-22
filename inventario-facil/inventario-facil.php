@@ -1,7 +1,7 @@
 <?php
 /**
  * Plugin Name: Inventario y Traslados Fácil
- * Description: Control de inventarios y traslados para uso en dispositivos móviles, con bitácora de auditoría y firma electrónica AZSign opcional.
+ * Description: Control de inventarios y traslados para uso en dispositivos móviles, con bitácora de auditoría y firmas dibujadas en pantalla.
  * Version: 7.0
  * Author: Carlos Santafe
  * Text Domain: inventario-facil
@@ -15,7 +15,6 @@ define( 'INVFACIL_DIR', plugin_dir_path( __FILE__ ) );
 require_once INVFACIL_DIR . 'includes/helpers.php';
 require_once INVFACIL_DIR . 'includes/settings.php';
 require_once INVFACIL_DIR . 'includes/login.php';
-require_once INVFACIL_DIR . 'includes/azsign-api.php';
 require_once INVFACIL_DIR . 'includes/pdf-builders.php';
 require_once INVFACIL_DIR . 'includes/descargas.php';
 require_once INVFACIL_DIR . 'admin/admin-inventario.php';
@@ -73,7 +72,6 @@ function invfacil_crear_tablas() {
       fecha_asignacion datetime DEFAULT CURRENT_TIMESTAMP NOT NULL,
       estado varchar(50) DEFAULT 'pendiente' NOT NULL,
       intento int(11) DEFAULT 1 NOT NULL,
-      azsign_acuerdo_id varchar(255),
       PRIMARY KEY  (id),
       KEY verificador_estado (verificador_id,estado),
       KEY jefe_estado (jefe_id,estado)
@@ -121,7 +119,6 @@ function invfacil_crear_tablas() {
       tipo_entrada varchar(255) NOT NULL,
       fecha_traslado datetime DEFAULT CURRENT_TIMESTAMP NOT NULL,
       estado varchar(50) DEFAULT 'pendiente_erp' NOT NULL,
-      azsign_acuerdo_id varchar(255),
       elaborador_id bigint(20) NOT NULL,
       nombre_entrega varchar(255) DEFAULT '' NOT NULL,
       nombre_recibe varchar(255) DEFAULT '' NOT NULL,
@@ -214,6 +211,15 @@ function invfacil_crear_tablas() {
 function invfacil_activar_plugin() {
     invfacil_configurar_roles();
     invfacil_crear_tablas();
+
+    // Migración v7: se eliminó la integración externa de firma.
+    global $wpdb;
+    $wpdb->query( "UPDATE {$wpdb->prefix}invfacil_conteos SET estado = 'finalizado' WHERE estado = 'enviado_azsign'" );
+    $o = get_option( 'invfacil_settings', array() );
+    if ( is_array( $o ) ) {
+        foreach ( array_keys( $o ) as $k ) { if ( strpos( $k, 'azsign_' ) === 0 ) { unset( $o[ $k ] ); } }
+        update_option( 'invfacil_settings', $o );
+    }
     update_option( 'invfacil_db_version', INVFACIL_VERSION );
 }
 register_activation_hook( __FILE__, 'invfacil_activar_plugin' );

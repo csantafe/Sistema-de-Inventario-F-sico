@@ -23,11 +23,11 @@ function invfacil_limpiar_buffer() {
 // PDF del inventario físico
 // ------------------------------------------------------------------------
 function invfacil_procesar_descarga_pdf() {
-    if ( ! isset( $_GET['descargar_pdf_azsign'] ) ) { return; }
+    if ( ! isset( $_GET['descargar_pdf_inventario'] ) ) { return; }
     invfacil_descarga_requiere_sesion();
 
     global $wpdb;
-    $conteo_id = absint( $_GET['descargar_pdf_azsign'] );
+    $conteo_id = absint( $_GET['descargar_pdf_inventario'] );
     $conteo    = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}invfacil_conteos WHERE id = %d", $conteo_id ) );
     if ( ! $conteo ) { wp_die( 'Inventario no encontrado.', '', array( 'response' => 404 ) ); }
     if ( ! invfacil_puede_ver_conteo( $conteo ) ) { invfacil_descarga_denegada(); }
@@ -131,7 +131,8 @@ function invfacil_procesar_exportacion_csv_traslado() {
 
     $salida = fopen( 'php://output', 'w' );
     fwrite( $salida, "\xEF\xBB\xBF" );
-    fputcsv( $salida, array( 'CLUB MILITAR', '', 'REPORTE TRASLADO DE INVENTARIOS', '', '', '', 'CODIGO: AB-P10-F02' ) );
+    $f = invfacil_datos_formato();
+    fputcsv( $salida, array( invfacil_csv_seguro( mb_strtoupper( $f['organizacion'] ) ), '', 'REPORTE TRASLADO DE INVENTARIOS', '', '', '', 'CODIGO: ' . invfacil_csv_seguro( $f['codigo'] ) ) );
     fputcsv( $salida, array() );
     fputcsv( $salida, array( 'TRASLADO INTERNO', '', '', 'FECHA:', date_i18n( 'd/m/Y H:i', strtotime( $t->fecha_traslado ) ) ) );
     fputcsv( $salida, array() );

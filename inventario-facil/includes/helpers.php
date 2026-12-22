@@ -12,7 +12,7 @@ const INVFACIL_DB_VERSION = '7.0';
 
 /** Estados en los que un inventario ya fue levantado y cerrado. */
 function invfacil_estados_cerrados() {
-    return array( 'enviado_azsign', 'finalizado' );
+    return array( 'finalizado' );
 }
 
 function invfacil_estado_es_cerrado( $estado ) {
@@ -25,7 +25,7 @@ function invfacil_sql_estados_cerrados() {
 }
 
 // ========================================================================
-// AJUSTES (AZSign es opcional)
+// AJUSTES
 // ========================================================================
 
 function invfacil_get_option( $clave, $defecto = '' ) {
@@ -33,31 +33,14 @@ function invfacil_get_option( $clave, $defecto = '' ) {
     return ( is_array( $opciones ) && isset( $opciones[ $clave ] ) ) ? $opciones[ $clave ] : $defecto;
 }
 
-/** ¿La integración con firma electrónica está habilitada? Desactivada por defecto. */
-function invfacil_azsign_activo() {
-    if ( defined( 'INVFACIL_AZSIGN_ENABLED' ) ) {
-        return (bool) INVFACIL_AZSIGN_ENABLED;
-    }
-    return invfacil_get_option( 'azsign_activo', '0' ) === '1';
-}
-
-/**
- * Credenciales de AZSign. Las constantes definidas en wp-config.php
- * tienen prioridad sobre lo guardado en la base de datos.
- */
-function invfacil_azsign_credencial( $clave ) {
-    $constantes = array(
-        'url'        => 'INVFACIL_AZSIGN_URL',
-        'aplicativo' => 'INVFACIL_AZSIGN_APLICATIVO',
-        'password'   => 'INVFACIL_AZSIGN_PASSWORD',
-        'cuenta'     => 'INVFACIL_AZSIGN_CUENTA',
-        'grupo'      => 'INVFACIL_AZSIGN_GRUPO',
+/** Datos del encabezado de los formatos impresos (se configuran en Ajustes). */
+function invfacil_datos_formato() {
+    return array(
+        'organizacion' => invfacil_get_option( 'organizacion', get_bloginfo( 'name' ) ),
+        'codigo'       => invfacil_get_option( 'formato_codigo', '' ),
+        'version'      => invfacil_get_option( 'formato_version', '1' ),
+        'fecha'        => invfacil_get_option( 'formato_fecha', '' ),
     );
-    if ( isset( $constantes[ $clave ] ) && defined( $constantes[ $clave ] ) ) {
-        return constant( $constantes[ $clave ] );
-    }
-    $defecto = ( $clave === 'url' ) ? 'https://azsign.analitica.com.co/WebServices/SOAP/' : '';
-    return invfacil_get_option( 'azsign_' . $clave, $defecto );
 }
 
 /** Diferencia máxima que se considera redondeo y no una diferencia real de conteo. */

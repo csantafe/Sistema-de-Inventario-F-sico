@@ -13,16 +13,7 @@ Plugin de WordPress para inventarios físicos, traslados y recepciones ERP, pens
 | `[panel_conversiones]` | Diccionario de conversión de unidades |
 | `[inventario_login]` | Formulario de ingreso (también aparece solo en cada pantalla si no hay sesión) |
 
-## Firma electrónica (AZSign) — opcional
-Viene **desactivada**. Se activa en *Ajustes → Inventario Fácil*. Sin AZSign, el inventario queda en estado
-`finalizado` y se puede descargar el PDF y el TXT para el ERP. Las credenciales pueden definirse en `wp-config.php`:
-
-```php
-define('INVFACIL_AZSIGN_ENABLED', true);
-define('INVFACIL_AZSIGN_APLICATIVO', '...');
-define('INVFACIL_AZSIGN_PASSWORD', '...');
-define('INVFACIL_AZSIGN_CUENTA', '...');
-define('INVFACIL_AZSIGN_GRUPO', '...');
-// Solo si el sitio está detrás de un proxy propio y se confía en X-Forwarded-For:
-// define('INVFACIL_CONFIAR_PROXY', true);
-```
+## Firmas y documentos
+Las firmas se dibujan en la pantalla del celular y quedan incrustadas en los PDF; no hay servicios externos de firma.
+Al terminar un inventario queda en estado `finalizado`, con PDF y TXT para el ERP.
+El encabezado de los formatos (organización, código, versión, fecha) se configura en *Ajustes → Inventario Fácil*.

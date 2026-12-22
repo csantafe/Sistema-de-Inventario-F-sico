@@ -270,10 +270,9 @@ function invfacil_shortcode_historico() {
             <article class="invf-tarjeta">
                 <div class="invf-tarjeta-info">
                     <h3><?php echo esc_html( $h->nombre_punto ? $h->nombre_punto : 'Sede desconocida' ); ?></h3>
-                    <p><?php echo esc_html( date_i18n( 'd/m/Y', strtotime( $h->fecha_asignacion ) ) ); ?>
-                        · <span class="invf-badge <?php echo $h->estado === 'enviado_azsign' ? 'invf-badge-info' : 'invf-badge-ok'; ?>"><?php echo $h->estado === 'enviado_azsign' ? 'En firma AZSign' : 'Finalizado'; ?></span></p>
+                    <p><?php echo esc_html( date_i18n( 'd/m/Y', strtotime( $h->fecha_asignacion ) ) ); ?></p>
                 </div>
-                <a href="<?php echo esc_url( add_query_arg( 'descargar_pdf_azsign', $h->id, home_url( '/' ) ) ); ?>" class="invf-btn invf-btn-primary" target="_blank" rel="noopener">📥 PDF</a>
+                <a href="<?php echo esc_url( add_query_arg( 'descargar_pdf_inventario', $h->id, home_url( '/' ) ) ); ?>" class="invf-btn invf-btn-primary" target="_blank" rel="noopener">📥 PDF</a>
             </article>
         <?php endforeach; else : ?>
             <div class="invf-vacio">No hay inventarios terminados para su revisión aún.</div>
@@ -888,17 +887,15 @@ function invfacil_render_panel_full( $modo = 'admin' ) {
                             <td data-label="Verificador"><?php echo $v_user ? esc_html( $v_user->display_name ) : 'Usuario borrado'; ?></td>
                             <td data-label="Estado">
                                 <?php if ( $h->estado === 'pendiente' ) : ?><span class="invf-badge invf-badge-warn">En progreso (intento <?php echo (int) $h->intento; ?>)</span>
-                                <?php elseif ( $h->estado === 'enviado_azsign' ) : ?><span class="invf-badge invf-badge-info">En firma AZSign</span>
                                 <?php elseif ( $h->estado === 'finalizado' ) : ?><span class="invf-badge invf-badge-ok">Finalizado</span>
                                 <?php else : ?><span class="invf-badge invf-badge-danger">Anulado</span><?php endif; ?>
                             </td>
                             <td data-label="Acciones">
                                 <?php if ( $cerrado ) : ?>
                                     <div class="invf-acciones">
-                                        <a class="invf-btn invf-btn-ghost invf-btn-sm" target="_blank" rel="noopener" href="<?php echo esc_url( add_query_arg( 'descargar_pdf_azsign', $h->id, home_url( '/' ) ) ); ?>">📄 PDF</a>
+                                        <a class="invf-btn invf-btn-ghost invf-btn-sm" target="_blank" rel="noopener" href="<?php echo esc_url( add_query_arg( 'descargar_pdf_inventario', $h->id, home_url( '/' ) ) ); ?>">📄 PDF</a>
                                         <a class="invf-btn invf-btn-ghost invf-btn-sm" href="<?php echo esc_url( add_query_arg( 'exportar_csv_erp', $h->id, home_url( '/' ) ) ); ?>">📊 TXT ERP</a>
                                     </div>
-                                    <?php if ( ! empty( $h->azsign_acuerdo_id ) ) : ?><small class="invf-mono">AZSign: <?php echo esc_html( $h->azsign_acuerdo_id ); ?></small><?php endif; ?>
                                 <?php else : ?>
                                     <div class="invf-acciones">
                                     <?php if ( $h->estado === 'pendiente' ) : ?>

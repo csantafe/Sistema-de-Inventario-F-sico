@@ -19,18 +19,10 @@ function invfacil_sanitizar_ajustes( $entrada ) {
     $entrada = is_array( $entrada ) ? $entrada : array();
 
     $limpio = array();
-    $limpio['azsign_activo']    = ( isset( $entrada['azsign_activo'] ) && $entrada['azsign_activo'] === '1' ) ? '1' : '0';
-    $limpio['azsign_url']       = isset( $entrada['azsign_url'] ) ? esc_url_raw( trim( $entrada['azsign_url'] ), array( 'https' ) ) : '';
-    $limpio['azsign_aplicativo'] = isset( $entrada['azsign_aplicativo'] ) ? sanitize_text_field( $entrada['azsign_aplicativo'] ) : '';
-    $limpio['azsign_cuenta']    = isset( $entrada['azsign_cuenta'] ) ? sanitize_text_field( $entrada['azsign_cuenta'] ) : '';
-    $limpio['azsign_grupo']     = isset( $entrada['azsign_grupo'] ) ? sanitize_text_field( $entrada['azsign_grupo'] ) : '';
-
-    // La contraseña no se muestra en el formulario: si llega vacía se conserva la guardada.
-    if ( isset( $entrada['azsign_password'] ) && trim( $entrada['azsign_password'] ) !== '' ) {
-        $limpio['azsign_password'] = sanitize_text_field( $entrada['azsign_password'] );
-    } else {
-        $limpio['azsign_password'] = isset( $actual['azsign_password'] ) ? $actual['azsign_password'] : '';
-    }
+    $limpio['organizacion']   = isset( $entrada['organizacion'] ) ? sanitize_text_field( $entrada['organizacion'] ) : '';
+    $limpio['formato_codigo'] = isset( $entrada['formato_codigo'] ) ? sanitize_text_field( $entrada['formato_codigo'] ) : '';
+    $limpio['formato_version'] = isset( $entrada['formato_version'] ) ? sanitize_text_field( $entrada['formato_version'] ) : '';
+    $limpio['formato_fecha']  = isset( $entrada['formato_fecha'] ) ? sanitize_text_field( $entrada['formato_fecha'] ) : '';
 
     $tolerancia = isset( $entrada['tolerancia_conteo'] ) ? floatval( str_replace( ',', '.', $entrada['tolerancia_conteo'] ) ) : 0.3;
     $limpio['tolerancia_conteo'] = (string) min( 5, max( 0, $tolerancia ) );
@@ -52,7 +44,6 @@ function invfacil_pantalla_ajustes() {
     $o = is_array( $o ) ? $o : array();
     $v = function ( $clave, $defecto = '' ) use ( $o ) { return isset( $o[ $clave ] ) ? $o[ $clave ] : $defecto; };
 
-    $por_constante = defined( 'INVFACIL_AZSIGN_ENABLED' );
     ?>
     <div class="wrap">
         <h1>Inventario Fácil — Ajustes</h1>
@@ -60,47 +51,26 @@ function invfacil_pantalla_ajustes() {
         <form method="post" action="options.php">
             <?php settings_fields( 'invfacil_ajustes' ); ?>
 
-            <h2 class="title">Firma electrónica (AZSign)</h2>
-            <p>La firma electrónica es <strong>opcional</strong>. Si está desactivada, los inventarios se cierran y quedan listos para descargar en PDF y TXT/CSV sin enviarse a ningún servicio externo. Esta opción no cambia el flujo del verificador en el celular.</p>
-
+            <h2 class="title">Encabezado de los documentos</h2>
+            <p>Estos datos aparecen en los PDF y exportaciones de traslados.</p>
             <table class="form-table" role="presentation">
                 <tr>
-                    <th scope="row">Estado</th>
-                    <td>
-                        <label>
-                            <input type="checkbox" name="invfacil_settings[azsign_activo]" value="1" <?php checked( invfacil_azsign_activo() ); ?> <?php disabled( $por_constante ); ?>>
-                            Enviar los inventarios terminados a AZSign para firma
-                        </label>
-                        <?php if ( $por_constante ) : ?>
-                            <p class="description">Definido por la constante <code>INVFACIL_AZSIGN_ENABLED</code> en wp-config.php.</p>
-                        <?php endif; ?>
-                    </td>
+                    <th scope="row"><label for="organizacion">Nombre de la organización</label></th>
+                    <td><input type="text" id="organizacion" class="regular-text" name="invfacil_settings[organizacion]" value="<?php echo esc_attr( $v( 'organizacion', get_bloginfo( 'name' ) ) ); ?>"></td>
                 </tr>
                 <tr>
-                    <th scope="row"><label for="azsign_url">URL del servicio</label></th>
-                    <td><input type="url" id="azsign_url" class="regular-text" name="invfacil_settings[azsign_url]" value="<?php echo esc_attr( $v( 'azsign_url', 'https://azsign.analitica.com.co/WebServices/SOAP/' ) ); ?>" placeholder="https://…"></td>
+                    <th scope="row"><label for="formato_codigo">Código del formato</label></th>
+                    <td><input type="text" id="formato_codigo" class="regular-text" name="invfacil_settings[formato_codigo]" value="<?php echo esc_attr( $v( 'formato_codigo' ) ); ?>" placeholder="Opcional"></td>
                 </tr>
                 <tr>
-                    <th scope="row"><label for="azsign_aplicativo">ID del aplicativo</label></th>
-                    <td><input type="text" id="azsign_aplicativo" class="regular-text" autocomplete="off" name="invfacil_settings[azsign_aplicativo]" value="<?php echo esc_attr( $v( 'azsign_aplicativo' ) ); ?>"></td>
+                    <th scope="row"><label for="formato_version">Versión del formato</label></th>
+                    <td><input type="text" id="formato_version" class="small-text" name="invfacil_settings[formato_version]" value="<?php echo esc_attr( $v( 'formato_version', '1' ) ); ?>"></td>
                 </tr>
                 <tr>
-                    <th scope="row"><label for="azsign_password">Contraseña del aplicativo</label></th>
-                    <td>
-                        <input type="password" id="azsign_password" class="regular-text" autocomplete="new-password" name="invfacil_settings[azsign_password]" value="" placeholder="<?php echo $v( 'azsign_password' ) !== '' ? '•••••••• (guardada)' : ''; ?>">
-                        <p class="description">Déjela vacía para conservar la actual.</p>
-                    </td>
-                </tr>
-                <tr>
-                    <th scope="row"><label for="azsign_cuenta">ID de la cuenta</label></th>
-                    <td><input type="text" id="azsign_cuenta" class="regular-text" autocomplete="off" name="invfacil_settings[azsign_cuenta]" value="<?php echo esc_attr( $v( 'azsign_cuenta' ) ); ?>"></td>
-                </tr>
-                <tr>
-                    <th scope="row"><label for="azsign_grupo">ID del grupo</label></th>
-                    <td><input type="text" id="azsign_grupo" class="regular-text" autocomplete="off" name="invfacil_settings[azsign_grupo]" value="<?php echo esc_attr( $v( 'azsign_grupo' ) ); ?>"></td>
+                    <th scope="row"><label for="formato_fecha">Fecha del formato</label></th>
+                    <td><input type="text" id="formato_fecha" class="regular-text" name="invfacil_settings[formato_fecha]" value="<?php echo esc_attr( $v( 'formato_fecha' ) ); ?>" placeholder="Ej: 01/01/2027"></td>
                 </tr>
             </table>
-            <p class="description">Para mayor seguridad puede definir las credenciales en <code>wp-config.php</code> con las constantes <code>INVFACIL_AZSIGN_APLICATIVO</code>, <code>INVFACIL_AZSIGN_PASSWORD</code>, <code>INVFACIL_AZSIGN_CUENTA</code> y <code>INVFACIL_AZSIGN_GRUPO</code>; tienen prioridad sobre estos campos.</p>
 
             <h2 class="title">Conteo</h2>
             <table class="form-table" role="presentation">
