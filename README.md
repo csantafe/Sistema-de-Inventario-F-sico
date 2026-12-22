@@ -11,6 +11,7 @@ Plugin de WordPress para inventarios físicos, traslados y recepciones ERP, pens
 | `[recepcion_pedidos]`, `[mis_recepciones]` | Recepción de pedidos XML con doble firma |
 | `[panel_admin_inventario]`, `[panel_auditor_inventario]` | Administración y bitácora |
 | `[panel_conversiones]` | Diccionario de conversión de unidades |
+| `[inventario_login]` | Formulario de ingreso (también aparece solo en cada pantalla si no hay sesión) |
 
 ## Firma electrónica (AZSign) — opcional
 Viene **desactivada**. Se activa en *Ajustes → Inventario Fácil*. Sin AZSign, el inventario queda en estado

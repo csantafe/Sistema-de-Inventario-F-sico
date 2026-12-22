@@ -23,7 +23,7 @@ function invfacil_post( $clave, $defecto = '' ) {
 add_shortcode( 'elaborar_inventario', 'invfacil_shortcode_elaborar' );
 
 function invfacil_shortcode_elaborar() {
-    if ( ! is_user_logged_in() ) { return invfacil_pantalla_aviso( 'Inicie sesión para continuar.' ); }
+    if ( ! is_user_logged_in() ) { return invfacil_pantalla_login(); }
     $usuario = wp_get_current_user();
     if ( ! invfacil_tiene_rol( 'invfacil_verificador', $usuario ) ) { return invfacil_pantalla_aviso( 'Esta sección es solo para Verificadores.' ); }
 
@@ -249,7 +249,7 @@ function invfacil_shortcode_elaborar() {
 add_shortcode( 'historico_inventarios', 'invfacil_shortcode_historico' );
 
 function invfacil_shortcode_historico() {
-    if ( ! is_user_logged_in() ) { return invfacil_pantalla_aviso( 'Debe iniciar sesión.' ); }
+    if ( ! is_user_logged_in() ) { return invfacil_pantalla_login(); }
     $usuario = wp_get_current_user();
     if ( ! invfacil_tiene_rol( 'invfacil_jefe', $usuario ) ) { return invfacil_pantalla_aviso( 'Solo los Jefes de Punto pueden ver esta sección.' ); }
 
@@ -289,7 +289,7 @@ function invfacil_shortcode_historico() {
 add_shortcode( 'crear_traslado', 'invfacil_shortcode_crear_traslado' );
 
 function invfacil_shortcode_crear_traslado() {
-    if ( ! is_user_logged_in() ) { return invfacil_pantalla_aviso( 'Debe iniciar sesión.' ); }
+    if ( ! is_user_logged_in() ) { return invfacil_pantalla_login(); }
 
     global $wpdb;
     $usuario      = wp_get_current_user();
@@ -502,7 +502,7 @@ function invfacil_leer_csv_productos( $ruta, $max_filas = 20000 ) {
 }
 
 function invfacil_render_panel_full( $modo = 'admin' ) {
-    if ( ! is_user_logged_in() ) { return invfacil_pantalla_aviso( 'Inicie sesión.' ); }
+    if ( ! is_user_logged_in() ) { return invfacil_pantalla_login(); }
     if ( $modo === 'admin' && ! invfacil_es_admin() )    { return invfacil_pantalla_aviso( 'Acceso denegado.' ); }
     if ( $modo === 'auditor' && ! invfacil_es_auditor() ) { return invfacil_pantalla_aviso( 'Acceso denegado.' ); }
 
@@ -972,7 +972,7 @@ function invfacil_cantidad_recibida( $nume_erp, $codigo ) {
 }
 
 function invfacil_shortcode_recepcion_pedidos() {
-    if ( ! is_user_logged_in() ) { return invfacil_pantalla_aviso( 'Debe iniciar sesión.' ); }
+    if ( ! is_user_logged_in() ) { return invfacil_pantalla_login(); }
 
     global $wpdb;
     $usuario    = wp_get_current_user();
@@ -1202,7 +1202,7 @@ function invfacil_shortcode_recepcion_pedidos() {
 add_shortcode( 'mis_traslados', 'invfacil_shortcode_mis_traslados' );
 
 function invfacil_shortcode_mis_traslados() {
-    if ( ! is_user_logged_in() ) { return invfacil_pantalla_aviso( 'Debe iniciar sesión.' ); }
+    if ( ! is_user_logged_in() ) { return invfacil_pantalla_login(); }
     global $wpdb;
     $hist = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}invfacil_traslados WHERE elaborador_id = %d ORDER BY fecha_traslado DESC LIMIT 200", get_current_user_id() ) );
 
@@ -1230,7 +1230,7 @@ function invfacil_shortcode_mis_traslados() {
 add_shortcode( 'mis_recepciones', 'invfacil_shortcode_mis_recepciones' );
 
 function invfacil_shortcode_mis_recepciones() {
-    if ( ! is_user_logged_in() ) { return invfacil_pantalla_aviso( 'Debe iniciar sesión.' ); }
+    if ( ! is_user_logged_in() ) { return invfacil_pantalla_login(); }
     global $wpdb;
     $uid  = get_current_user_id();
     $hist = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}invfacil_recepciones WHERE receptor_id = %d OR entregador_id = %d ORDER BY fecha_recepcion DESC LIMIT 200", $uid, $uid ) );

@@ -31,7 +31,7 @@ add_shortcode( 'panel_conversiones', 'invfacil_shortcode_panel_conversiones' );
 
 function invfacil_shortcode_panel_conversiones() {
     if ( ! is_user_logged_in() ) {
-        return invfacil_aviso( 'Debes iniciar sesión para administrar las conversiones.', 'warn' );
+        return invfacil_pantalla_login();
     }
     if ( ! invfacil_puede_gestionar() ) {
         return invfacil_aviso( 'No tienes permisos para administrar las conversiones.', 'warn' );

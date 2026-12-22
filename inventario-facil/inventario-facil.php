@@ -14,6 +14,7 @@ define( 'INVFACIL_DIR', plugin_dir_path( __FILE__ ) );
 
 require_once INVFACIL_DIR . 'includes/helpers.php';
 require_once INVFACIL_DIR . 'includes/settings.php';
+require_once INVFACIL_DIR . 'includes/login.php';
 require_once INVFACIL_DIR . 'includes/azsign-api.php';
 require_once INVFACIL_DIR . 'includes/pdf-builders.php';
 require_once INVFACIL_DIR . 'includes/descargas.php';
@@ -260,17 +261,19 @@ add_action( 'admin_init', 'invfacil_bloquear_backend_operativos' );
 // RECURSOS DEL FRONT (CSS + JS móvil)
 // ========================================================================
 function invfacil_cargar_recursos() {
-    if ( is_admin() || ! is_user_logged_in() ) { return; }
+    if ( is_admin() ) { return; }
 
     $css = INVFACIL_DIR . 'assets/css/invfacil-styles.css';
     $js  = INVFACIL_DIR . 'assets/js/invfacil-front.js';
 
     wp_enqueue_style( 'invfacil-main-styles', plugin_dir_url( __FILE__ ) . 'assets/css/invfacil-styles.css', array(), file_exists( $css ) ? filemtime( $css ) : INVFACIL_VERSION );
     wp_enqueue_script( 'invfacil-front', plugin_dir_url( __FILE__ ) . 'assets/js/invfacil-front.js', array(), file_exists( $js ) ? filemtime( $js ) : INVFACIL_VERSION, true );
-    wp_localize_script( 'invfacil-front', 'invfacil_ajax', array(
-        'url'   => admin_url( 'admin-ajax.php' ),
-        'nonce' => wp_create_nonce( 'invfacil_js_log' ),
-    ) );
+    if ( is_user_logged_in() ) {
+        wp_localize_script( 'invfacil-front', 'invfacil_ajax', array(
+            'url'   => admin_url( 'admin-ajax.php' ),
+            'nonce' => wp_create_nonce( 'invfacil_js_log' ),
+        ) );
+    }
 }
 add_action( 'wp_enqueue_scripts', 'invfacil_cargar_recursos' );
 
