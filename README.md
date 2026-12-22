@@ -1,4 +1,4 @@
-# Inventario y Traslados Fácil (v7.0)
+# Inventario y Traslados Fácil (v7.1)
 
 Plugin de WordPress para inventarios físicos, traslados y recepciones ERP, pensado para usarse desde el celular.
 
