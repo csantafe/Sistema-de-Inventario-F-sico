@@ -166,6 +166,18 @@ body.admin-bar .invf-sticky { top: 46px; }
 .invf-fila-producto .invf-label:first-child { margin-top: 0; }
 .invf-producto .invf-btn-sm, .invf-fila-producto .invf-btn-sm { margin-top: 10px; }
 
+/* Botón "Sumar": el campo de cantidad y el botón quedan en una sola fila */
+.invf-cant-wrap { display: flex; gap: 8px; align-items: stretch; }
+.invf-cant-wrap .invf-input-cant { flex: 1; min-width: 0; }
+.invf-btn-sumar { flex: 0 0 auto; min-height: 48px; padding: 0 14px; font-size: .85rem; white-space: nowrap; }
+.invf-sumador {
+  display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+  margin-top: 8px; padding: 10px; background: var(--invf-info-soft); border: 1px solid #bae6fd; border-radius: 10px;
+}
+.invf-sumador .invf-input-sumar { flex: 1; min-width: 120px; margin: 0; min-height: 44px; }
+.invf-sumador .invf-btn-sm { margin-top: 0; }
+
+
 /* Caja de respaldo del flujo móvil */
 .invf-rescate { margin-top: 16px; padding: 16px; text-align: center; background: var(--invf-info-soft); border: 2px solid #bae6fd; border-radius: var(--invf-radius); }
 .invf-rescate h3 { margin: 0 0 6px; font-size: 1.15rem; color: var(--invf-info); }

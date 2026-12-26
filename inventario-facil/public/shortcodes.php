@@ -81,21 +81,22 @@ function invfacil_shortcode_elaborar() {
             if ( ! empty( $_POST['nuevos_items'] ) && is_array( $_POST['nuevos_items'] ) ) {
                 foreach ( array_slice( wp_unslash( $_POST['nuevos_items'] ), 0, 200 ) as $nuevo ) {
                     if ( ! is_array( $nuevo ) || empty( $nuevo['nombre_producto'] ) ) { continue; }
-                    $info   = explode( ' - ', sanitize_text_field( $nuevo['nombre_producto'] ), 2 );
-                    $codigo = trim( $info[0] );
-                    $nombre = isset( $info[1] ) ? trim( $info[1] ) : $codigo;
-                    if ( $codigo === '' ) { continue; }
-
-                    // Si el código existe en la base maestra, se usa su nombre oficial.
-                    $oficial = $wpdb->get_var( $wpdb->prepare( "SELECT nombre FROM $t_prod_erp WHERE codigo = %s", $codigo ) );
-                    if ( $oficial ) { $nombre = $oficial; }
+                    $datos_prod = invfacil_resolver_producto_nuevo( sanitize_text_field( $nuevo['nombre_producto'] ), $t_prod_erp );
+                    if ( ! $datos_prod ) { continue; }
+                    $codigo = $datos_prod['codigo'];
+                    $nombre = $datos_prod['nombre'];
 
                     $unidad   = sanitize_text_field( isset( $nuevo['unidad_conteo'] ) ? $nuevo['unidad_conteo'] : 'Unidad' );
                     $cantidad = invfacil_parse_cantidad( isset( $nuevo['cantidad'] ) ? $nuevo['cantidad'] : 0 );
                     $obs      = isset( $nuevo['observaciones'] ) ? sanitize_textarea_field( $nuevo['observaciones'] ) : '';
                     $fecha    = invfacil_parse_fecha( isset( $nuevo['fecha_vencimiento'] ) ? $nuevo['fecha_vencimiento'] : '' );
 
-                    $existe = $wpdb->get_row( $wpdb->prepare( "SELECT id FROM $t_items WHERE conteo_id = %d AND codigo = %s", $conteo_id, $codigo ) );
+                    // Sin código (no está en la base del ERP), se identifica por su nombre para no duplicarlo.
+                    if ( $codigo !== '' ) {
+                        $existe = $wpdb->get_row( $wpdb->prepare( "SELECT id FROM $t_items WHERE conteo_id = %d AND codigo = %s", $conteo_id, $codigo ) );
+                    } else {
+                        $existe = $wpdb->get_row( $wpdb->prepare( "SELECT id FROM $t_items WHERE conteo_id = %d AND codigo = '' AND nombre_producto = %s", $conteo_id, $nombre ) );
+                    }
                     if ( $existe ) {
                         // Evita duplicar: si el producto ya está en la lista, se actualiza lo contado.
                         $wpdb->update( $t_items, array( 'cantidad' => $cantidad, 'unidad_conteo' => $unidad, 'fecha_vencimiento' => $fecha, 'observaciones' => $obs ), array( 'id' => $existe->id ) );
@@ -110,7 +111,7 @@ function invfacil_shortcode_elaborar() {
             }
 
             $cerrar = true;
-            if ( intval( $conteo->intento ) === 1 ) {
+            if ( invfacil_exigir_reconteo() && intval( $conteo->intento ) === 1 ) {
                 $diferencias = $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM $t_items WHERE conteo_id = %d AND ROUND(cantidad, 2) != ROUND(cantidad_esperada, 2)", $conteo_id ) );
                 if ( $diferencias > 0 ) {
                     $wpdb->update( $t_conteos, array( 'intento' => 2 ), array( 'id' => $conteo_id ) );
@@ -175,6 +176,9 @@ function invfacil_shortcode_elaborar() {
             <input type="hidden" name="conteo_id" value="<?php echo esc_attr( $pendiente->id ); ?>">
             <input type="hidden" name="intento_actual" value="<?php echo esc_attr( $pendiente->intento ); ?>">
 
+            <button type="button" class="invf-btn invf-btn-ghost invf-btn-block" id="btn-agregar-producto">➕ Agregar producto no listado</button>
+            <div id="contenedor-nuevos-productos"></div>
+
             <div id="contenedor-items-existentes">
             <?php if ( $items_pend ) : foreach ( $items_pend as $item ) : ?>
                 <article class="invf-producto" data-nombre="<?php echo esc_attr( mb_strtolower( $item->nombre_producto . ' ' . $item->codigo ) ); ?>">
@@ -185,7 +189,10 @@ function invfacil_shortcode_elaborar() {
                     <div class="invf-row">
                         <div class="invf-col invf-col-2">
                             <label class="invf-label">Cantidad contada <span class="invf-req">*</span></label>
-                            <input class="invf-input invf-input-cant" type="text" inputmode="decimal" pattern="[0-9.,]+" title="Solo números, puntos o comas" name="items[<?php echo (int) $item->id; ?>][cantidad]" required value="<?php echo esc_attr( floatval( $item->cantidad ) ); ?>" data-invf-cero>
+                            <div class="invf-cant-wrap">
+                                <input class="invf-input invf-input-cant" type="text" inputmode="decimal" pattern="[0-9.,]+" title="Solo números, puntos o comas" name="items[<?php echo (int) $item->id; ?>][cantidad]" required value="<?php echo esc_attr( floatval( $item->cantidad ) ); ?>" data-invf-cero>
+                                <button type="button" class="invf-btn invf-btn-ghost invf-btn-sumar" data-invf-sumar title="El mismo producto está en otra parte: sume la cantidad encontrada">➕ Sumar</button>
+                            </div>
                         </div>
                         <div class="invf-col">
                             <label class="invf-label">Unidad <span class="invf-req">*</span></label>
@@ -204,9 +211,6 @@ function invfacil_shortcode_elaborar() {
             <?php endif; ?>
             </div>
 
-            <div id="contenedor-nuevos-productos"></div>
-            <button type="button" class="invf-btn invf-btn-ghost invf-btn-block" id="btn-agregar-producto">➕ Agregar producto no listado</button>
-
             <template id="tpl-nuevo-producto">
                 <article class="invf-producto invf-producto-nuevo" data-nombre="nuevo">
                     <h3 class="invf-producto-titulo">✨ Producto no listado</h3>
@@ -215,7 +219,10 @@ function invfacil_shortcode_elaborar() {
                     <div class="invf-row">
                         <div class="invf-col invf-col-2">
                             <label class="invf-label">Cantidad contada <span class="invf-req">*</span></label>
-                            <input class="invf-input invf-input-cant" type="text" inputmode="decimal" pattern="[0-9.,]+" name="nuevos_items[__IDX__][cantidad]" required value="0" data-invf-cero>
+                            <div class="invf-cant-wrap">
+                                <input class="invf-input invf-input-cant" type="text" inputmode="decimal" pattern="[0-9.,]+" name="nuevos_items[__IDX__][cantidad]" required value="0" data-invf-cero>
+                                <button type="button" class="invf-btn invf-btn-ghost invf-btn-sumar" data-invf-sumar title="El mismo producto está en otra parte: sume la cantidad encontrada">➕ Sumar</button>
+                            </div>
                         </div>
                         <div class="invf-col">
                             <label class="invf-label">Unidad <span class="invf-req">*</span></label>
@@ -681,7 +688,7 @@ function invfacil_render_panel_full( $modo = 'admin' ) {
                 }
 
                 $cerrar = true;
-                if ( intval( $conteo->intento ) === 1 ) {
+                if ( invfacil_exigir_reconteo() && intval( $conteo->intento ) === 1 ) {
                     $dif = $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM $t_items WHERE conteo_id = %d AND ROUND(cantidad, 2) != ROUND(cantidad_esperada, 2)", $conteo_id ) );
                     if ( $dif > 0 ) {
                         $wpdb->update( $t_conteos, array( 'intento' => 2 ), array( 'id' => $conteo_id ) );

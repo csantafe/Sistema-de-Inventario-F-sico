@@ -38,6 +38,58 @@
   }
 
   // ----------------------------------------------------------------------
+  // Botón "Sumar": el mismo producto aparece en varias partes de la cocina;
+  // en vez de reemplazar lo contado, suma la nueva cantidad encontrada.
+  // ----------------------------------------------------------------------
+  function parseNumeroLocal(v) {
+    v = String(v || '').replace(/[^\d.,\-]/g, '');
+    var ultimoPunto = v.lastIndexOf('.'), ultimaComa = v.lastIndexOf(',');
+    if (ultimoPunto !== -1 && ultimaComa !== -1) {
+      v = (ultimaComa > ultimoPunto) ? v.replace(/\./g, '').replace(',', '.') : v.replace(/,/g, '');
+    } else {
+      v = v.replace(',', '.');
+    }
+    var n = parseFloat(v);
+    return isNaN(n) ? 0 : n;
+  }
+
+  function abrirSumador(boton) {
+    var envoltorio = boton.closest('.invf-cant-wrap');
+    if (!envoltorio) { return; }
+    var principal = $('.invf-input-cant', envoltorio);
+    var existente = envoltorio.parentNode.querySelector('.invf-sumador');
+    if (existente) { existente.remove(); if (existente.__boton === boton) { return; } }
+
+    var fila = document.createElement('div');
+    fila.className = 'invf-sumador';
+    fila.__boton = boton;
+    fila.innerHTML =
+      '<input type="text" inputmode="decimal" pattern="[0-9.,]+" class="invf-input invf-input-sumar" placeholder="Cantidad encontrada aquí" autocomplete="off">' +
+      '<button type="button" class="invf-btn invf-btn-success invf-btn-sm" data-invf-confirmar-sumar>Sumar</button>' +
+      '<button type="button" class="invf-btn invf-btn-ghost invf-btn-sm" data-invf-cancelar-sumar>Cancelar</button>';
+    envoltorio.parentNode.insertBefore(fila, envoltorio.nextSibling);
+
+    var campo = $('.invf-input-sumar', fila);
+    campo.focus();
+
+    var confirmar = function () {
+      var total = parseNumeroLocal(principal.value) + parseNumeroLocal(campo.value);
+      principal.value = (Math.round(total * 1000) / 1000).toString();
+      principal.dispatchEvent(new Event('input', { bubbles: true }));
+      fila.remove();
+    };
+    $('[data-invf-confirmar-sumar]', fila).addEventListener('click', confirmar);
+    $('[data-invf-cancelar-sumar]', fila).addEventListener('click', function () { fila.remove(); });
+    campo.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); confirmar(); } });
+  }
+
+  document.addEventListener('click', function (e) {
+    var boton = e.target.closest('[data-invf-sumar]');
+    if (boton) { e.preventDefault(); abrirSumador(boton); }
+  });
+
+
+  // ----------------------------------------------------------------------
   // Firma en pantalla táctil
   // ----------------------------------------------------------------------
   function Pad(canvas) {
