@@ -114,7 +114,7 @@ function invfacil_pdf_inventario( $conteo_id ) {
             $cabecera();
             $pdf->SetFont( 'Arial', '', 8 );
         }
-        $pdf->Cell( 24, 7, invfacil_pdf_txt( invfacil_pdf_corto( $p->codigo, 14 ) ), 1, 0, 'C' );
+        $pdf->Cell( 24, 7, invfacil_pdf_txt( $p->codigo !== '' ? invfacil_pdf_corto( $p->codigo, 14 ) : 'S/C' ), 1, 0, 'C' );
         $pdf->Cell( 70, 7, invfacil_pdf_txt( invfacil_pdf_corto( $p->nombre_producto, 42 ) ), 1, 0, 'L' );
         $pdf->Cell( 28, 7, floatval( $p->cantidad ), 1, 0, 'C' );
         $pdf->Cell( 25, 7, invfacil_pdf_txt( invfacil_pdf_corto( $p->unidad_conteo, 14 ) ), 1, 0, 'C' );

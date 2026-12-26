@@ -27,6 +27,8 @@ function invfacil_sanitizar_ajustes( $entrada ) {
     $tolerancia = isset( $entrada['tolerancia_conteo'] ) ? floatval( str_replace( ',', '.', $entrada['tolerancia_conteo'] ) ) : 0.3;
     $limpio['tolerancia_conteo'] = (string) min( 5, max( 0, $tolerancia ) );
 
+    $limpio['exigir_reconteo'] = ( isset( $entrada['exigir_reconteo'] ) && $entrada['exigir_reconteo'] === '1' ) ? '1' : '0';
+
     return $limpio;
 }
 
@@ -79,6 +81,16 @@ function invfacil_pantalla_ajustes() {
                     <td>
                         <input type="number" step="0.01" min="0" max="5" id="tolerancia_conteo" class="small-text" name="invfacil_settings[tolerancia_conteo]" value="<?php echo esc_attr( $v( 'tolerancia_conteo', '0.3' ) ); ?>">
                         <p class="description">Diferencias iguales o menores a este valor entre lo contado y lo esperado se toman como coincidencia. Use 0 para exigir cantidades exactas.</p>
+                    </td>
+                </tr>
+                <tr>
+                    <th scope="row">Segundo conteo (reconteo)</th>
+                    <td>
+                        <label>
+                            <input type="checkbox" name="invfacil_settings[exigir_reconteo]" value="1" <?php checked( invfacil_exigir_reconteo() ); ?>>
+                            Exigir un reconteo cuando el conteo inicial no coincide con lo esperado
+                        </label>
+                        <p class="description">Si la desmarca, el inventario se da por terminado en el primer conteo aunque haya diferencias con lo esperado en el sistema.</p>
                     </td>
                 </tr>
             </table>

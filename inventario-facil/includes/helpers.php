@@ -43,6 +43,11 @@ function invfacil_datos_formato() {
     );
 }
 
+/** ¿Se exige un segundo conteo (reconteo) cuando hay diferencias? Activado por defecto. */
+function invfacil_exigir_reconteo() {
+    return invfacil_get_option( 'exigir_reconteo', '1' ) === '1';
+}
+
 /** Diferencia máxima que se considera redondeo y no una diferencia real de conteo. */
 function invfacil_tolerancia_conteo() {
     $valor = floatval( invfacil_get_option( 'tolerancia_conteo', '0.3' ) );
@@ -281,6 +286,36 @@ function invfacil_registrar_bitacora( $accion ) {
 }
 
 /** Nombre legible de un usuario (nombre y apellido, o display_name). */
+/**
+ * Resuelve un producto escrito a mano por el verificador ("Agregar producto no listado").
+ * Solo se reconoce como código de la base ERP cuando el texto empieza por un código real
+ * (formato "codigo - nombre" existente en la base maestra); el nombre oficial de la base
+ * reemplaza lo que el usuario haya escrito después del guion. En cualquier otro caso el
+ * producto queda SIN código (se cuenta y aparece en el PDF, pero no se exporta al TXT
+ * del ERP, que exige un código válido).
+ *
+ * @return array{codigo:string,nombre:string}|false
+ */
+function invfacil_resolver_producto_nuevo( $texto, $tabla_erp ) {
+    global $wpdb;
+    $texto = trim( (string) $texto );
+    if ( $texto === '' ) { return false; }
+
+    $codigo = '';
+    $nombre = $texto;
+
+    if ( strpos( $texto, ' - ' ) !== false ) {
+        $cod_tentativo = trim( explode( ' - ', $texto, 2 )[0] );
+        $oficial = $cod_tentativo !== '' ? $wpdb->get_var( $wpdb->prepare( "SELECT nombre FROM $tabla_erp WHERE codigo = %s", $cod_tentativo ) ) : null;
+        if ( $oficial ) {
+            $codigo = $cod_tentativo;
+            $nombre = $oficial;
+        }
+    }
+
+    return $nombre !== '' ? array( 'codigo' => $codigo, 'nombre' => $nombre ) : false;
+}
+
 function invfacil_nombre_usuario( $user ) {
     if ( ! $user ) { return ''; }
     $nombre = trim( $user->first_name . ' ' . $user->last_name );
