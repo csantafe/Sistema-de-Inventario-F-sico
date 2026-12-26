@@ -5,15 +5,21 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 // PANTALLA 1: TRASLADOS ERP
 // ========================================================================
 function invfacil_pantalla_traslados_historico() {
+    invfacil_exigir_gestion_admin();
     global $wpdb;
     $tabla_traslados = $wpdb->prefix . 'invfacil_traslados';
     $tabla_bodegas   = $wpdb->prefix . 'invfacil_bodegas';
     $mensaje = '';
 
     if ( isset($_GET['marcar_procesado']) ) {
-        $id_traslado = intval($_GET['marcar_procesado']);
-        $wpdb->update($tabla_traslados, array('estado' => 'procesado_erp'), array('id' => $id_traslado));
-        $mensaje = '<div class="notice notice-success is-dismissible"><p>Traslado marcado como Procesado en el ERP.</p></div>';
+        if ( invfacil_nonce_valido('marcar_traslado') ) {
+            $id_traslado = absint($_GET['marcar_procesado']);
+            $wpdb->update($tabla_traslados, array('estado' => 'procesado_erp'), array('id' => $id_traslado));
+            invfacil_registrar_bitacora("Marcó el Traslado #TR-$id_traslado como procesado en el ERP");
+            $mensaje = '<div class="notice notice-success is-dismissible"><p>Traslado marcado como Procesado en el ERP.</p></div>';
+        } else {
+            $mensaje = '<div class="notice notice-warning"><p>El enlace expiró. Intente de nuevo.</p></div>';
+        }
     }
 
     $ver_todos = isset($_GET['ver_todos']) ? true : false;
@@ -41,7 +47,7 @@ function invfacil_pantalla_traslados_historico() {
                             $destino_print = !empty($t->bodega_destino_nombre) ? $t->bodega_destino_nombre : 'N/A';
                         ?>
                         <tr>
-                            <td><strong>#TR-<?php echo $t->id; ?></strong></td>
+                            <td><strong>#TR-<?php echo (int) $t->id; ?></strong></td>
                             <td><?php echo date('d/m/Y H:i', strtotime($t->fecha_traslado)); ?></td>
                             <td><?php echo esc_html($origen_print); ?><br><small style="color:#666;"><?php echo esc_html($t->tipo_salida); ?></small></td>
                             <td><?php echo esc_html($destino_print); ?><br><small style="color:#666;"><?php echo esc_html($t->tipo_entrada); ?></small></td>
@@ -53,10 +59,10 @@ function invfacil_pantalla_traslados_historico() {
                                 <?php endif; ?>
                             </td>
                             <td style="width: 200px;">
-                                <a href="<?php echo esc_url(add_query_arg('descargar_pdf_traslado', $t->id, admin_url('admin.php?page=invfacil-traslados-hist'))); ?>" class="button" target="_blank" style="width: 100%; text-align: center; margin-bottom: 5px;">📄 Visualizar PDF</a>
-                                <a href="<?php echo esc_url(add_query_arg('exportar_csv_traslado', $t->id, admin_url('admin.php?page=invfacil-traslados-hist'))); ?>" class="button" style="width: 100%; text-align: center; margin-bottom: 5px; color: #155724; border-color: #c3e6cb; background: #d4edda;">📊 Exportar a Excel</a>
+                                <a href="<?php echo esc_url(add_query_arg('descargar_pdf_traslado', $t->id, home_url('/'))); ?>" class="button" target="_blank" style="width: 100%; text-align: center; margin-bottom: 5px;">📄 Visualizar PDF</a>
+                                <a href="<?php echo esc_url(add_query_arg('exportar_csv_traslado', $t->id, home_url('/'))); ?>" class="button" style="width: 100%; text-align: center; margin-bottom: 5px; color: #155724; border-color: #c3e6cb; background: #d4edda;">📊 Exportar a Excel</a>
                                 <?php if($t->estado == 'pendiente_erp'): ?>
-                                    <a href="<?php echo esc_url(add_query_arg('marcar_procesado', $t->id)); ?>" class="button button-primary" style="width: 100%; text-align: center;" onclick="return confirm('¿Seguro que ya digitó este traslado en el ERP?');">✅ Marcar Procesado</a>
+                                    <a href="<?php echo invfacil_url_accion('marcar_traslado', array('marcar_procesado' => $t->id), admin_url('admin.php?page=invfacil-traslados-hist')); ?>" class="button button-primary" style="width: 100%; text-align: center;" onclick="return confirm('¿Seguro que ya digitó este traslado en el ERP?');">✅ Marcar Procesado</a>
                                 <?php endif; ?>
                             </td>
                         </tr>
@@ -73,14 +79,20 @@ function invfacil_pantalla_traslados_historico() {
 // PANTALLA 2: RECEPCIONES ERP (SOLUCIÓN BUG 1)
 // ========================================================================
 function invfacil_pantalla_recepciones_historico() {
+    invfacil_exigir_gestion_admin();
     global $wpdb;
     $t_rec = $wpdb->prefix . 'invfacil_recepciones';
     $mensaje = '';
 
     if ( isset($_GET['marcar_procesado_rec']) ) {
-        $id_rec = intval($_GET['marcar_procesado_rec']);
-        $wpdb->update($t_rec, array('estado_erp' => 'procesado_erp'), array('id' => $id_rec));
-        $mensaje = '<div class="notice notice-success is-dismissible"><p>Recepción marcada como Procesada en el ERP.</p></div>';
+        if ( invfacil_nonce_valido('marcar_recepcion') ) {
+            $id_rec = absint($_GET['marcar_procesado_rec']);
+            $wpdb->update($t_rec, array('estado_erp' => 'procesado_erp'), array('id' => $id_rec));
+            invfacil_registrar_bitacora("Marcó la Recepción #$id_rec como procesada en el ERP");
+            $mensaje = '<div class="notice notice-success is-dismissible"><p>Recepción marcada como Procesada en el ERP.</p></div>';
+        } else {
+            $mensaje = '<div class="notice notice-warning"><p>El enlace expiró. Intente de nuevo.</p></div>';
+        }
     }
 
     $ver_todos = isset($_GET['ver_todos_rec']) ? true : false;
@@ -134,9 +146,9 @@ function invfacil_pantalla_recepciones_historico() {
                                 <?php endif; ?>
                             </td>
                             <td style="width: 150px;">
-                                <a href="<?php echo esc_url(add_query_arg('descargar_pdf_recepcion', $r->id, site_url())); ?>" class="button" target="_blank" style="width: 100%; text-align: center; margin-bottom: 5px;">📄 PDF Firmado</a>
+                                <a href="<?php echo esc_url(add_query_arg('descargar_pdf_recepcion', $r->id, home_url('/'))); ?>" class="button" target="_blank" style="width: 100%; text-align: center; margin-bottom: 5px;">📄 PDF Firmado</a>
                                 <?php if($r->estado_erp == 'pendiente_erp'): ?>
-                                    <a href="<?php echo esc_url(add_query_arg('marcar_procesado_rec', $r->id, admin_url('admin.php?page=invfacil-recepciones'))); ?>" class="button button-primary" style="width: 100%; text-align: center;" onclick="return confirm('¿Seguro que ya digitó la recepción en el ERP?');">✅ Marcar Procesado</a>
+                                    <a href="<?php echo invfacil_url_accion('marcar_recepcion', array('marcar_procesado_rec' => $r->id), admin_url('admin.php?page=invfacil-recepciones')); ?>" class="button button-primary" style="width: 100%; text-align: center;" onclick="return confirm('¿Seguro que ya digitó la recepción en el ERP?');">✅ Marcar Procesado</a>
                                 <?php endif; ?>
                             </td>
                         </tr>

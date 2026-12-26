@@ -3,7 +3,7 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 
 function invfacil_pantalla_bitacora() {
     // Doble validación de seguridad: Si no es auditor, lo expulsa
-    if ( ! current_user_can('ver_bitacora') ) {
+    if ( ! invfacil_es_auditor() ) {
         wp_die( 'No tienes permisos suficientes para acceder a esta página.' );
     }
 

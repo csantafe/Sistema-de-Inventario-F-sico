@@ -2,20 +2,25 @@
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
 function invfacil_pantalla_puntos() {
+    invfacil_exigir_gestion_admin();
     global $wpdb;
     $tabla_puntos = $wpdb->prefix . 'invfacil_puntos';
     $mensaje = '';
 
     // Procesar guardado de nuevo punto
     if ( isset($_POST['invfacil_guardar_punto']) ) {
-        $nombre_punto = sanitize_text_field($_POST['nombre_punto']);
-        $jefe_id = intval($_POST['jefe_id']);
-        
-        $wpdb->insert($tabla_puntos, array(
-            'nombre_punto' => $nombre_punto,
-            'jefe_id'      => $jefe_id
-        ));
-        $mensaje = '<div class="notice notice-success is-dismissible"><p>Punto de Atención creado exitosamente.</p></div>';
+        $nombre_punto = sanitize_text_field( wp_unslash($_POST['nombre_punto']) );
+        $jefe_id = absint($_POST['jefe_id']);
+
+        if ( ! invfacil_nonce_valido('admin_puntos') ) {
+            $mensaje = '<div class="notice notice-warning"><p>La sesión del formulario expiró. Intente de nuevo.</p></div>';
+        } elseif ( $nombre_punto === '' || ! invfacil_tiene_rol('invfacil_jefe', get_userdata($jefe_id)) ) {
+            $mensaje = '<div class="notice notice-warning"><p>Indique un nombre y un jefe de punto válido.</p></div>';
+        } else {
+            $wpdb->insert($tabla_puntos, array('nombre_punto' => $nombre_punto, 'jefe_id' => $jefe_id));
+            invfacil_registrar_bitacora("Creó el punto de atención '$nombre_punto'");
+            $mensaje = '<div class="notice notice-success is-dismissible"><p>Punto de Atención creado exitosamente.</p></div>';
+        }
     }
 
     $jefes = get_users( array( 'role' => 'invfacil_jefe' ) );
@@ -41,6 +46,7 @@ function invfacil_pantalla_puntos() {
         <div class="inv-card">
             <h2>+ Crear Nuevo Punto</h2>
             <form method="post">
+                <?php echo invfacil_campo_nonce('admin_puntos'); ?>
                 <div class="inv-form-group">
                     <label>Nombre del Punto de Atención (Sede)</label>
                     <input type="text" name="nombre_punto" required placeholder="Ej: Sede Principal Centro">
@@ -50,9 +56,7 @@ function invfacil_pantalla_puntos() {
                     <select name="jefe_id" required>
                         <option value="">-- Seleccione al Jefe Responsable --</option>
                         <?php foreach ( $jefes as $j ) {
-                            $nombre_j = trim($j->first_name . ' ' . $j->last_name);
-                            $nombre_j = !empty($nombre_j) ? $nombre_j : $j->display_name;
-                            echo "<option value='{$j->ID}'>{$nombre_j} ({$j->user_email})</option>";
+                            echo '<option value="' . (int) $j->ID . '">' . esc_html(invfacil_nombre_usuario($j) . ' (' . $j->user_email . ')') . '</option>';
                         } ?>
                     </select>
                 </div>
@@ -75,7 +79,7 @@ function invfacil_pantalla_puntos() {
                         $info_jefe = get_userdata($p->jefe_id);
                     ?>
                         <tr>
-                            <td><?php echo $p->id; ?></td>
+                            <td><?php echo (int) $p->id; ?></td>
                             <td><strong><?php echo esc_html($p->nombre_punto); ?></strong></td>
                             <td><?php echo $info_jefe ? esc_html($info_jefe->display_name) : 'Usuario Eliminado'; ?></td>
                         </tr>
