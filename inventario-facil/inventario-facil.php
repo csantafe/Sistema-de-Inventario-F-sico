@@ -2,14 +2,14 @@
 /**
  * Plugin Name: Inventario y Traslados Fácil
  * Description: Control de inventarios y traslados para uso en dispositivos móviles, con bitácora de auditoría y firmas dibujadas en pantalla.
- * Version: 7.2
+ * Version: 7.3
  * Author: Carlos Santafe
  * Text Domain: inventario-facil
  */
 
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
-define( 'INVFACIL_VERSION', '7.2' );
+define( 'INVFACIL_VERSION', '7.3' );
 define( 'INVFACIL_DIR', plugin_dir_path( __FILE__ ) );
 
 require_once INVFACIL_DIR . 'includes/helpers.php';
