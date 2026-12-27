@@ -176,7 +176,7 @@ function invfacil_parse_cantidad( $valor ) {
     $n = invfacil_parse_numero( $valor );
     if ( $n < 0 ) { $n = 0; }
     if ( $n > 99999999 ) { $n = 99999999; }
-    return round( $n, 3 );
+    return round( $n, 4 );
 }
 
 /** Acepta solo fechas Y-m-d reales; si no, devuelve null. */

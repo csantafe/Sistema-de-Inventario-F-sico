@@ -105,7 +105,7 @@
       }
       var equivalente = cantidadIngresada * factor;
       var total = parseNumeroLocal(principal.value) + equivalente;
-      principal.value = (Math.round(total * 1000) / 1000).toString();
+      principal.value = (Math.round(total * 10000) / 10000).toString();
       principal.dispatchEvent(new Event('input', { bubbles: true }));
       fila.remove();
     };
