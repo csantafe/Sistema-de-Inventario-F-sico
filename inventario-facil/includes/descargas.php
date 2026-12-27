@@ -79,7 +79,7 @@ function invfacil_procesar_exportacion_csv() {
         $codigo = trim( (string) $p->codigo );
         // Un producto contado sin código de ERP no se puede exportar al ERP: queda solo en el PDF.
         if ( $codigo === '' ) { continue; }
-        $cantidad    = number_format( floatval( $p->cantidad ), 3, '.', '' );
+        $cantidad    = number_format( floatval( $p->cantidad ), 4, '.', '' );
         $observacion = trim( str_replace( array( "\r", "\n", "\t" ), ' ', (string) $p->observaciones ) );
         fwrite( $salida, $codigo_bodega_erp . "\t0\t" . $codigo . "\t0\t.\t" . $cantidad . "\t" . $observacion . "\t\r\n" );
     }

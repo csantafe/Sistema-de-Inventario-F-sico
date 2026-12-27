@@ -218,7 +218,7 @@ function invfacil_normalizar_conteo( $item_db, $cantidad_contada, $unidad_contad
     }
 
     return array(
-        'cantidad'      => round( $cantidad, 3 ),
+        'cantidad'      => round( $cantidad, 4 ),
         'unidad'        => $unidad_final,
         'observaciones' => $observaciones,
     );
