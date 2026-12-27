@@ -316,6 +316,24 @@ function invfacil_resolver_producto_nuevo( $texto, $tabla_erp ) {
     return $nombre !== '' ? array( 'codigo' => $codigo, 'nombre' => $nombre ) : false;
 }
 
+/**
+ * Mapa de factores de conversión entre unidades, para usarlo en el front (botón "Sumar").
+ * Misma tabla y convención de mayúsculas que usa invfacil_normalizar_conteo():
+ * { UNIDAD_ERP: { UNIDAD_TOMA: factor } }.
+ */
+function invfacil_conversiones_mapa() {
+    global $wpdb;
+    $tabla = $wpdb->prefix . 'invfacil_conversiones';
+    $filas = $wpdb->get_results( "SELECT unidad_erp, unidad_toma, factor FROM $tabla" );
+    $mapa  = array();
+    if ( $filas ) {
+        foreach ( $filas as $f ) {
+            $mapa[ $f->unidad_erp ][ $f->unidad_toma ] = (float) $f->factor;
+        }
+    }
+    return $mapa;
+}
+
 function invfacil_nombre_usuario( $user ) {
     if ( ! $user ) { return ''; }
     $nombre = trim( $user->first_name . ' ' . $user->last_name );

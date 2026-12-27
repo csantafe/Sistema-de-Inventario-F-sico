@@ -279,6 +279,7 @@ function invfacil_cargar_recursos() {
             'url'   => admin_url( 'admin-ajax.php' ),
             'nonce' => wp_create_nonce( 'invfacil_js_log' ),
         ) );
+        wp_localize_script( 'invfacil-front', 'invfacil_conversiones', invfacil_conversiones_mapa() );
     }
 }
 add_action( 'wp_enqueue_scripts', 'invfacil_cargar_recursos' );

@@ -53,10 +53,17 @@
     return isNaN(n) ? 0 : n;
   }
 
+  // Busca el <select> de "Unidad" del mismo producto (columna hermana en el mismo .invf-row).
+  function selectUnidadDe(envoltorio) {
+    var fila = envoltorio.closest('.invf-row');
+    return fila ? $('.invf-select', fila) : null;
+  }
+
   function abrirSumador(boton) {
     var envoltorio = boton.closest('.invf-cant-wrap');
     if (!envoltorio) { return; }
     var principal = $('.invf-input-cant', envoltorio);
+    var selectPrincipal = selectUnidadDe(envoltorio);
     var existente = envoltorio.parentNode.querySelector('.invf-sumador');
     if (existente) { existente.remove(); if (existente.__boton === boton) { return; } }
 
@@ -65,15 +72,39 @@
     fila.__boton = boton;
     fila.innerHTML =
       '<input type="text" inputmode="decimal" pattern="[0-9.,]+" class="invf-input invf-input-sumar" placeholder="Cantidad encontrada aquí" autocomplete="off">' +
+      '<select class="invf-select invf-select-sumar"></select>' +
       '<button type="button" class="invf-btn invf-btn-success invf-btn-sm" data-invf-confirmar-sumar>Sumar</button>' +
       '<button type="button" class="invf-btn invf-btn-ghost invf-btn-sm" data-invf-cancelar-sumar>Cancelar</button>';
     envoltorio.parentNode.insertBefore(fila, envoltorio.nextSibling);
 
     var campo = $('.invf-input-sumar', fila);
+    var selSum = $('.invf-select-sumar', fila);
+    if (selectPrincipal) {
+      selSum.innerHTML = selectPrincipal.innerHTML;
+      // Por defecto sugiere una unidad distinta a la principal (p. ej. "Trago" en vez de "Unidad"),
+      // ya que lo más común es que lo recién encontrado esté en otra unidad.
+      selSum.selectedIndex = selSum.options.length > 1 ? 1 : 0;
+    }
     campo.focus();
 
     var confirmar = function () {
-      var total = parseNumeroLocal(principal.value) + parseNumeroLocal(campo.value);
+      var cantidadIngresada = parseNumeroLocal(campo.value);
+      var factor = 1;
+      if (selectPrincipal && selSum.options.length) {
+        var unidadBase = (selectPrincipal.value || '').toUpperCase();
+        var unidadSuma = (selSum.value || '').toUpperCase();
+        if (unidadBase !== '' && unidadSuma !== '' && unidadBase !== unidadSuma) {
+          var tabla = (window.invfacil_conversiones || {})[unidadBase];
+          var hallado = tabla && Object.prototype.hasOwnProperty.call(tabla, unidadSuma) ? tabla[unidadSuma] : null;
+          if (hallado === null) {
+            aviso(fila, 'No hay una conversión configurada entre "' + selSum.value + '" y "' + selectPrincipal.value + '". Cree esa conversión en el panel de conversiones o sume en la misma unidad.', 'inv-msj-error');
+            return;
+          }
+          factor = hallado;
+        }
+      }
+      var equivalente = cantidadIngresada * factor;
+      var total = parseNumeroLocal(principal.value) + equivalente;
       principal.value = (Math.round(total * 1000) / 1000).toString();
       principal.dispatchEvent(new Event('input', { bubbles: true }));
       fila.remove();
