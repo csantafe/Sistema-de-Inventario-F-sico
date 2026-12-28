@@ -124,7 +124,8 @@ function invfacil_seven_consultar_existencias( $bod_codi ) {
                   AND IN_EXPRM.PRO_CONT = IN_PRODU.PRO_CONT
                   AND IN_UNIME.EMP_CODI = IN_EXPRM.EMP_CODI
                   AND IN_UNIME.UNI_CODI = IN_EXPRM.UNI_CODI
-                  AND BOD_CODI = :bodega';
+                  AND BOD_CODI = :bodega
+                  AND IN_EXPRM.EXP_CANT <> 0';
         $stmt = $pdo->prepare( $sql );
         $stmt->bindValue( ':bodega', $bod_codi, PDO::PARAM_STR );
         $stmt->execute();
