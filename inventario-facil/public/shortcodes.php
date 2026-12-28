@@ -616,12 +616,13 @@ function invfacil_render_panel_full( $modo = 'admin' ) {
             } elseif ( $duplicado ) {
                 $mensaje = invfacil_aviso( '⚠️ Ya creó una asignación idéntica hace unos segundos. Se bloqueó el duplicado.', 'warn' );
             } else {
-                $conteo_id = invfacil_crear_asignacion( $punto_id, $verif_id, $jefe_id, $filas );
+                $error_bd  = '';
+                $conteo_id = invfacil_crear_asignacion( $punto_id, $verif_id, $jefe_id, $filas, $error_bd );
                 if ( $conteo_id ) {
                     invfacil_registrar_bitacora( "Asignó inventario desde Frontend para la sede '{$punto->nombre_punto}' (" . count( $filas ) . ' productos)' );
                     $mensaje = invfacil_aviso( '✅ Asignación creada y enviada al verificador (' . count( $filas ) . ' productos).' );
                 } else {
-                    $mensaje = invfacil_aviso( 'No se pudo crear la asignación. Intente de nuevo.', 'error' );
+                    $mensaje = invfacil_aviso( 'No se pudo crear la asignación. Intente de nuevo.' . ( $error_bd !== '' ? ' (' . esc_html( $error_bd ) . ')' : '' ), 'error' );
                 }
             }
         }
@@ -659,12 +660,13 @@ function invfacil_render_panel_full( $modo = 'admin' ) {
                         $f['codigo'], $f['nombre'], $f['codigo_interno'], $f['uni_codi_seven']
                     ) );
                 }
-                $conteo_id = invfacil_crear_asignacion( $punto_id, $verif_id, $jefe_id, $filas );
+                $error_bd  = '';
+                $conteo_id = invfacil_crear_asignacion( $punto_id, $verif_id, $jefe_id, $filas, $error_bd );
                 if ( $conteo_id ) {
                     invfacil_registrar_bitacora( "Asignó inventario desde Frontend (existencias de SEVEN) para la sede '{$punto->nombre_punto}' (" . count( $filas ) . ' productos)' );
                     $mensaje = invfacil_aviso( '✅ Existencias traídas de SEVEN y asignación creada (' . count( $filas ) . ' productos).' );
                 } else {
-                    $mensaje = invfacil_aviso( 'No se pudo crear la asignación. Intente de nuevo.', 'error' );
+                    $mensaje = invfacil_aviso( 'No se pudo crear la asignación. Intente de nuevo.' . ( $error_bd !== '' ? ' (' . esc_html( $error_bd ) . ')' : '' ), 'error' );
                 }
             }
         }

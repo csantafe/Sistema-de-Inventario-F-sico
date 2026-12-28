@@ -343,9 +343,12 @@ function invfacil_conversiones_mapa() {
  * si viene de SEVEN también trae 'codigo_interno' (PRO_CONT) y 'uni_codi_seven'
  * (UNI_CODI), que se guardan para poder enviar el ajuste de vuelta más tarde.
  *
+ * $error (opcional, por referencia) recibe el último error de BD si falló,
+ * para poder mostrárselo al usuario en vez de un mensaje genérico.
+ *
  * @return int|false El id del conteo creado, o false si algo falló (se revierte todo).
  */
-function invfacil_crear_asignacion( $punto_id, $verificador_id, $jefe_id, $filas ) {
+function invfacil_crear_asignacion( $punto_id, $verificador_id, $jefe_id, $filas, &$error = null ) {
     global $wpdb;
     $t_conteos = $wpdb->prefix . 'invfacil_conteos';
     $t_items   = $wpdb->prefix . 'invfacil_conteo_items';
@@ -363,7 +366,7 @@ function invfacil_crear_asignacion( $punto_id, $verificador_id, $jefe_id, $filas
             'conteo_id'          => $conteo_id,
             'codigo'             => $f['codigo'],
             'codigo_interno'     => isset( $f['codigo_interno'] ) ? $f['codigo_interno'] : '',
-            'nombre_producto'    => $f['nombre'],
+            'nombre_producto'    => invfacil_utf8_seguro( $f['nombre'] ),
             'cantidad_esperada'  => $f['cantidad'],
             'unidad_sistema'     => $f['unidad'],
             'uni_codi_seven'     => isset( $f['uni_codi_seven'] ) ? $f['uni_codi_seven'] : '',
@@ -377,8 +380,33 @@ function invfacil_crear_asignacion( $punto_id, $verificador_id, $jefe_id, $filas
         $wpdb->query( 'COMMIT' );
         return $conteo_id;
     }
+    $error = $wpdb->last_error;
     $wpdb->query( 'ROLLBACK' );
     return false;
+}
+
+/**
+ * Convierte a UTF-8 válido un texto que puede venir en otra codificación
+ * (por ejemplo, nombres de SEVEN leídos por ODBC/FreeTDS, que suelen llegar
+ * en Windows-1252/Latin-1 y rompen $wpdb->insert si se guardan tal cual).
+ * Si el texto ya es UTF-8 válido, lo devuelve sin cambios.
+ */
+function invfacil_utf8_seguro( $valor ) {
+    $valor = (string) $valor;
+    if ( $valor === '' ) { return $valor; }
+    if ( function_exists( 'mb_check_encoding' ) && mb_check_encoding( $valor, 'UTF-8' ) ) {
+        return $valor;
+    }
+    if ( function_exists( 'mb_convert_encoding' ) ) {
+        $convertido = @mb_convert_encoding( $valor, 'UTF-8', 'Windows-1252' );
+        if ( is_string( $convertido ) && $convertido !== '' ) { return $convertido; }
+    }
+    if ( function_exists( 'iconv' ) ) {
+        $convertido = @iconv( 'Windows-1252', 'UTF-8//IGNORE', $valor );
+        if ( is_string( $convertido ) ) { return $convertido; }
+    }
+    // Último recurso: quitar los bytes que no forman UTF-8 válido para no romper el insert.
+    return function_exists( 'mb_convert_encoding' ) ? mb_convert_encoding( $valor, 'UTF-8', 'UTF-8' ) : preg_replace( '/[\x80-\xFF]/', '', $valor );
 }
 
 function invfacil_nombre_usuario( $user ) {

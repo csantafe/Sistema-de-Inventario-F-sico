@@ -68,7 +68,7 @@ function invfacil_seven_conectar() {
         try {
             return new PDO( "odbc:{$dsn_nombre}", $user, $clave, $opciones_pdo );
         } catch ( PDOException $e ) {
-            return new WP_Error( 'invfacil_seven_conexion', 'No se pudo conectar a SEVEN por ODBC: ' . $e->getMessage() );
+            return new WP_Error( 'invfacil_seven_conexion', 'No se pudo conectar a SEVEN por ODBC: ' . invfacil_utf8_seguro( $e->getMessage() ) );
         }
     }
 
@@ -92,7 +92,7 @@ function invfacil_seven_conectar() {
         $dsn = "sqlsrv:Server={$host},{$puerto};Database={$bd}";
         return new PDO( $dsn, $user, $clave, $opciones_pdo );
     } catch ( PDOException $e ) {
-        return new WP_Error( 'invfacil_seven_conexion', 'No se pudo conectar a SEVEN: ' . $e->getMessage() );
+        return new WP_Error( 'invfacil_seven_conexion', 'No se pudo conectar a SEVEN: ' . invfacil_utf8_seguro( $e->getMessage() ) );
     }
 }
 
@@ -104,7 +104,7 @@ function invfacil_seven_probar_conexion() {
         $pdo->query( 'SELECT 1' );
         return true;
     } catch ( PDOException $e ) {
-        return new WP_Error( 'invfacil_seven_conexion', 'Se conectó, pero la consulta de prueba falló: ' . $e->getMessage() );
+        return new WP_Error( 'invfacil_seven_conexion', 'Se conectó, pero la consulta de prueba falló: ' . invfacil_utf8_seguro( $e->getMessage() ) );
     }
 }
 
@@ -129,21 +129,23 @@ function invfacil_seven_consultar_existencias( $bod_codi ) {
         $stmt->bindValue( ':bodega', $bod_codi, PDO::PARAM_STR );
         $stmt->execute();
 
+        // El driver ODBC/FreeTDS de SEVEN suele devolver texto en Windows-1252 (tildes, Ñ),
+        // no en UTF-8; si se guarda tal cual, $wpdb->insert() lo rechaza y rompe la asignación.
         $filas = array();
         while ( $fila = $stmt->fetch( PDO::FETCH_ASSOC ) ) {
-            $unidad = trim( (string) $fila['UNI_INIC'] );
+            $unidad = invfacil_utf8_seguro( trim( (string) $fila['UNI_INIC'] ) );
             $filas[] = array(
-                'codigo'         => trim( (string) $fila['PRO_CODI'] ),
-                'codigo_interno' => trim( (string) $fila['PRO_CONT'] ),
-                'nombre'         => trim( (string) $fila['PRO_NOMB'] ),
+                'codigo'         => invfacil_utf8_seguro( trim( (string) $fila['PRO_CODI'] ) ),
+                'codigo_interno' => invfacil_utf8_seguro( trim( (string) $fila['PRO_CONT'] ) ),
+                'nombre'         => invfacil_utf8_seguro( trim( (string) $fila['PRO_NOMB'] ) ),
                 'cantidad'       => (float) $fila['EXP_CANT'],
-                'uni_codi_seven' => trim( (string) $fila['UNI_CODI'] ),
+                'uni_codi_seven' => invfacil_utf8_seguro( trim( (string) $fila['UNI_CODI'] ) ),
                 'unidad'         => $unidad !== '' ? ucfirst( mb_strtolower( $unidad ) ) : 'Unidad',
             );
         }
         return $filas;
     } catch ( PDOException $e ) {
-        return new WP_Error( 'invfacil_seven_existencias', 'No se pudieron leer las existencias de SEVEN: ' . $e->getMessage() );
+        return new WP_Error( 'invfacil_seven_existencias', 'No se pudieron leer las existencias de SEVEN: ' . invfacil_utf8_seguro( $e->getMessage() ) );
     }
 }
 
@@ -184,7 +186,7 @@ function invfacil_seven_enviar_ajuste( $bod_codi, $items ) {
             $stmt->execute();
             $resultados[ $item['id'] ] = array( 'ok' => true, 'error' => '' );
         } catch ( PDOException $e ) {
-            $resultados[ $item['id'] ] = array( 'ok' => false, 'error' => $e->getMessage() );
+            $resultados[ $item['id'] ] = array( 'ok' => false, 'error' => invfacil_utf8_seguro( $e->getMessage() ) );
         }
     }
     return $resultados;

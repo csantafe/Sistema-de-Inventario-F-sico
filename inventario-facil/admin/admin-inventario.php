@@ -49,13 +49,14 @@ function invfacil_pantalla_admin() {
             if ( empty($filas) ) {
                 $mensaje .= '<div class="notice notice-warning"><p>El archivo no contiene productos válidos.</p></div>';
             } else {
-                $conteo_id = invfacil_crear_asignacion( $punto_id, $verificador_id, $jefe_id, $filas );
+                $error_bd = '';
+                $conteo_id = invfacil_crear_asignacion( $punto_id, $verificador_id, $jefe_id, $filas, $error_bd );
                 if ( $conteo_id ) {
                     $mensaje .= '<div class="notice notice-success is-dismissible"><p>Asignación creada y enviada al Verificador (' . count($filas) . ' productos).</p></div>';
                     $v_user = get_userdata($verificador_id);
                     invfacil_registrar_bitacora("Asignó inventario al verificador '" . ($v_user ? $v_user->display_name : '') . "' para la sede '$nombre_punto'");
                 } else {
-                    $mensaje .= '<div class="notice notice-error"><p>No se pudo crear la asignación.</p></div>';
+                    $mensaje .= '<div class="notice notice-error"><p>No se pudo crear la asignación.' . ( $error_bd !== '' ? ' (' . esc_html( $error_bd ) . ')' : '' ) . '</p></div>';
                 }
             }
         }
@@ -87,13 +88,14 @@ function invfacil_pantalla_admin() {
                         $f['codigo'], $f['nombre'], $f['codigo_interno'], $f['uni_codi_seven']
                     ) );
                 }
-                $conteo_id = invfacil_crear_asignacion( $punto_id, $verificador_id, $jefe_id, $filas );
+                $error_bd = '';
+                $conteo_id = invfacil_crear_asignacion( $punto_id, $verificador_id, $jefe_id, $filas, $error_bd );
                 if ( $conteo_id ) {
                     $mensaje .= '<div class="notice notice-success is-dismissible"><p>Existencias traídas de SEVEN y asignación creada (' . count($filas) . ' productos).</p></div>';
                     $v_user = get_userdata($verificador_id);
                     invfacil_registrar_bitacora("Trajo existencias de SEVEN (bodega {$punto->bodega_seven}) y asignó inventario al verificador '" . ($v_user ? $v_user->display_name : '') . "' para la sede '{$punto->nombre_punto}'");
                 } else {
-                    $mensaje .= '<div class="notice notice-error"><p>No se pudo crear la asignación.</p></div>';
+                    $mensaje .= '<div class="notice notice-error"><p>No se pudo crear la asignación.' . ( $error_bd !== '' ? ' (' . esc_html( $error_bd ) . ')' : '' ) . '</p></div>';
                 }
             }
         }
