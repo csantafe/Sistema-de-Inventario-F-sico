@@ -49,27 +49,50 @@ function invfacil_pantalla_admin() {
             if ( empty($filas) ) {
                 $mensaje .= '<div class="notice notice-warning"><p>El archivo no contiene productos válidos.</p></div>';
             } else {
-                $wpdb->query('START TRANSACTION');
-                $ok = false !== $wpdb->insert($tabla_conteos, array(
-                    'punto_id' => $punto_id, 'verificador_id' => $verificador_id, 'jefe_id' => $jefe_id,
-                    'fecha_asignacion' => current_time('mysql'), 'estado' => 'pendiente', 'intento' => 1
-                ));
-                $conteo_id = (int) $wpdb->insert_id;
-                foreach ( $filas as $f ) {
-                    if ( ! $ok ) { break; }
-                    $ok = false !== $wpdb->insert($tabla_items, array(
-                        'conteo_id' => $conteo_id, 'codigo' => $f['codigo'], 'nombre_producto' => $f['nombre'],
-                        'cantidad_esperada' => $f['cantidad'], 'unidad_sistema' => $f['unidad'],
-                        'cantidad_ingresada' => 0, 'unidad_conteo' => $f['unidad'], 'cantidad' => 0
-                    ));
-                }
-                if ( $ok && $conteo_id ) {
-                    $wpdb->query('COMMIT');
+                $conteo_id = invfacil_crear_asignacion( $punto_id, $verificador_id, $jefe_id, $filas );
+                if ( $conteo_id ) {
                     $mensaje .= '<div class="notice notice-success is-dismissible"><p>Asignación creada y enviada al Verificador (' . count($filas) . ' productos).</p></div>';
                     $v_user = get_userdata($verificador_id);
                     invfacil_registrar_bitacora("Asignó inventario al verificador '" . ($v_user ? $v_user->display_name : '') . "' para la sede '$nombre_punto'");
                 } else {
-                    $wpdb->query('ROLLBACK');
+                    $mensaje .= '<div class="notice notice-error"><p>No se pudo crear la asignación.</p></div>';
+                }
+            }
+        }
+    }
+
+    // B2. Traer existencias directo de SEVEN y asignar (sin archivo)
+    if ( $es_post && isset($_POST['invfacil_asignar_seven']) ) {
+        $punto_id       = absint($_POST['punto_id']);
+        $verificador_id = absint($_POST['verificador_id']);
+        $jefe_id        = absint($_POST['jefe_id']);
+        $punto          = $wpdb->get_row( $wpdb->prepare("SELECT * FROM $tabla_puntos WHERE id = %d", $punto_id) );
+
+        if ( ! invfacil_nonce_valido('admin_inv') ) { $mensaje .= $expirado; }
+        elseif ( ! $punto || ! invfacil_tiene_rol('invfacil_verificador', get_userdata($verificador_id)) || ! invfacil_tiene_rol('invfacil_jefe', get_userdata($jefe_id)) ) {
+            $mensaje .= '<div class="notice notice-warning"><p>Seleccione una sede, un verificador y un jefe de punto válidos.</p></div>';
+        } elseif ( trim( (string) $punto->bodega_seven ) === '' ) {
+            $mensaje .= '<div class="notice notice-warning"><p>Esta sede no tiene configurado un código de bodega de SEVEN. Agréguelo en Puntos de Atención.</p></div>';
+        } else {
+            $filas = invfacil_seven_consultar_existencias( $punto->bodega_seven );
+            if ( is_wp_error( $filas ) ) {
+                $mensaje .= '<div class="notice notice-error"><p>' . esc_html( $filas->get_error_message() ) . '</p></div>';
+            } elseif ( empty( $filas ) ) {
+                $mensaje .= '<div class="notice notice-warning"><p>SEVEN no devolvió productos para esa bodega.</p></div>';
+            } else {
+                // Guarda/actualiza la base maestra con el código interno y la unidad de SEVEN de cada producto.
+                foreach ( $filas as $f ) {
+                    $wpdb->query( $wpdb->prepare(
+                        "REPLACE INTO $tabla_prod_erp (codigo, nombre, codigo_interno, uni_codi_seven) VALUES (%s, %s, %s, %s)",
+                        $f['codigo'], $f['nombre'], $f['codigo_interno'], $f['uni_codi_seven']
+                    ) );
+                }
+                $conteo_id = invfacil_crear_asignacion( $punto_id, $verificador_id, $jefe_id, $filas );
+                if ( $conteo_id ) {
+                    $mensaje .= '<div class="notice notice-success is-dismissible"><p>Existencias traídas de SEVEN y asignación creada (' . count($filas) . ' productos).</p></div>';
+                    $v_user = get_userdata($verificador_id);
+                    invfacil_registrar_bitacora("Trajo existencias de SEVEN (bodega {$punto->bodega_seven}) y asignó inventario al verificador '" . ($v_user ? $v_user->display_name : '') . "' para la sede '{$punto->nombre_punto}'");
+                } else {
                     $mensaje .= '<div class="notice notice-error"><p>No se pudo crear la asignación.</p></div>';
                 }
             }
@@ -199,8 +222,8 @@ function invfacil_pantalla_admin() {
                             </select>
                         </div>
                         <div class="inv-col">
-                            <label class="inv-label">Archivo CSV</label>
-                            <input type="file" name="csv_productos" accept=".csv,.txt" class="inv-input" required>
+                            <label class="inv-label">Archivo CSV <span style="font-weight:400;color:#666;">(o use el botón "Traer de SEVEN" sin archivo)</span></label>
+                            <input type="file" name="csv_productos" accept=".csv,.txt" class="inv-input">
                         </div>
                     </div>
                     <div class="inv-row">
@@ -219,7 +242,9 @@ function invfacil_pantalla_admin() {
                             </select>
                         </div>
                     </div>
-                    <button type="submit" name="invfacil_asignar" class="button button-primary" style="margin-top:15px;">Crear Asignación</button>
+                    <button type="submit" name="invfacil_asignar" class="button button-primary" style="margin-top:15px;">Crear asignación con el archivo CSV</button>
+                    <button type="submit" name="invfacil_asignar_seven" formnovalidate class="button button-secondary" style="margin-top:15px;">🔗 Traer existencias de SEVEN y crear asignación</button>
+                    <p style="margin-top:10px; font-size:13px; color:#666;">"Traer de SEVEN" solo funciona si la sede tiene configurado su código de bodega (en Puntos de Atención) y si ya se configuró la conexión a SEVEN en Ajustes.</p>
                 </form>
             </div>
         <?php endif; ?>

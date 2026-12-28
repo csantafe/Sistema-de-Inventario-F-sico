@@ -2,21 +2,23 @@
 /**
  * Plugin Name: Inventario y Traslados Fácil
  * Description: Control de inventarios y traslados para uso en dispositivos móviles, con bitácora de auditoría y firmas dibujadas en pantalla.
- * Version: 7.3
+ * Version: 7.4
  * Author: Carlos Santafe
  * Text Domain: inventario-facil
  */
 
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
-define( 'INVFACIL_VERSION', '7.3' );
+define( 'INVFACIL_VERSION', '7.4' );
 define( 'INVFACIL_DIR', plugin_dir_path( __FILE__ ) );
 
 require_once INVFACIL_DIR . 'includes/helpers.php';
+require_once INVFACIL_DIR . 'includes/seven-api.php';
 require_once INVFACIL_DIR . 'includes/settings.php';
 require_once INVFACIL_DIR . 'includes/login.php';
 require_once INVFACIL_DIR . 'includes/pdf-builders.php';
 require_once INVFACIL_DIR . 'includes/descargas.php';
+require_once INVFACIL_DIR . 'includes/seven-envio.php';
 require_once INVFACIL_DIR . 'admin/admin-inventario.php';
 require_once INVFACIL_DIR . 'admin/admin-puntos.php';
 require_once INVFACIL_DIR . 'admin/admin-historico.php';
@@ -61,6 +63,7 @@ function invfacil_crear_tablas() {
       id mediumint(9) NOT NULL AUTO_INCREMENT,
       nombre_punto varchar(255) NOT NULL,
       jefe_id bigint(20) NOT NULL,
+      bodega_seven varchar(50) DEFAULT '' NOT NULL,
       PRIMARY KEY  (id)
     ) $c;";
 
@@ -72,6 +75,7 @@ function invfacil_crear_tablas() {
       fecha_asignacion datetime DEFAULT CURRENT_TIMESTAMP NOT NULL,
       estado varchar(50) DEFAULT 'pendiente' NOT NULL,
       intento int(11) DEFAULT 1 NOT NULL,
+      fecha_envio_seven datetime DEFAULT NULL,
       PRIMARY KEY  (id),
       KEY verificador_estado (verificador_id,estado),
       KEY jefe_estado (jefe_id,estado)
@@ -81,14 +85,18 @@ function invfacil_crear_tablas() {
       id mediumint(9) NOT NULL AUTO_INCREMENT,
       conteo_id mediumint(9) NOT NULL,
       codigo varchar(100) DEFAULT '' NOT NULL,
+      codigo_interno varchar(100) DEFAULT '' NOT NULL,
       nombre_producto varchar(255) NOT NULL,
       cantidad_esperada float DEFAULT 0 NOT NULL,
       unidad_sistema varchar(50) DEFAULT 'Unidad' NOT NULL,
+      uni_codi_seven varchar(20) DEFAULT '' NOT NULL,
       cantidad_ingresada float DEFAULT 0 NOT NULL,
       unidad_conteo varchar(50) DEFAULT 'Unidad' NOT NULL,
       cantidad float DEFAULT 0,
       fecha_vencimiento date DEFAULT NULL,
       observaciones text DEFAULT NULL,
+      estado_seven varchar(20) DEFAULT '' NOT NULL,
+      error_seven text DEFAULT NULL,
       PRIMARY KEY  (id),
       KEY conteo_id (conteo_id)
     ) $c;";
@@ -104,6 +112,8 @@ function invfacil_crear_tablas() {
       id mediumint(9) NOT NULL AUTO_INCREMENT,
       codigo varchar(100) NOT NULL,
       nombre varchar(255) NOT NULL,
+      codigo_interno varchar(100) DEFAULT '' NOT NULL,
+      uni_codi_seven varchar(20) DEFAULT '' NOT NULL,
       PRIMARY KEY  (id),
       UNIQUE KEY codigo (codigo)
     ) $c;";
