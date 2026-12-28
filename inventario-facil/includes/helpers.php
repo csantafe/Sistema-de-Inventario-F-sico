@@ -334,6 +334,53 @@ function invfacil_conversiones_mapa() {
     return $mapa;
 }
 
+/**
+ * Crea una asignación de inventario (conteo) y sus ítems a partir de un arreglo
+ * de filas ya limpias. Lo usan tanto la carga manual de CSV como el traer
+ * existencias directo de SEVEN, para no duplicar la lógica de inserción.
+ *
+ * Cada fila de $filas trae al menos 'codigo', 'nombre', 'cantidad' y 'unidad';
+ * si viene de SEVEN también trae 'codigo_interno' (PRO_CONT) y 'uni_codi_seven'
+ * (UNI_CODI), que se guardan para poder enviar el ajuste de vuelta más tarde.
+ *
+ * @return int|false El id del conteo creado, o false si algo falló (se revierte todo).
+ */
+function invfacil_crear_asignacion( $punto_id, $verificador_id, $jefe_id, $filas ) {
+    global $wpdb;
+    $t_conteos = $wpdb->prefix . 'invfacil_conteos';
+    $t_items   = $wpdb->prefix . 'invfacil_conteo_items';
+
+    $wpdb->query( 'START TRANSACTION' );
+    $ok = false !== $wpdb->insert( $t_conteos, array(
+        'punto_id' => $punto_id, 'verificador_id' => $verificador_id, 'jefe_id' => $jefe_id,
+        'fecha_asignacion' => current_time( 'mysql' ), 'estado' => 'pendiente', 'intento' => 1,
+    ) );
+    $conteo_id = (int) $wpdb->insert_id;
+
+    foreach ( $filas as $f ) {
+        if ( ! $ok ) { break; }
+        $ok = false !== $wpdb->insert( $t_items, array(
+            'conteo_id'          => $conteo_id,
+            'codigo'             => $f['codigo'],
+            'codigo_interno'     => isset( $f['codigo_interno'] ) ? $f['codigo_interno'] : '',
+            'nombre_producto'    => $f['nombre'],
+            'cantidad_esperada'  => $f['cantidad'],
+            'unidad_sistema'     => $f['unidad'],
+            'uni_codi_seven'     => isset( $f['uni_codi_seven'] ) ? $f['uni_codi_seven'] : '',
+            'cantidad_ingresada' => 0,
+            'unidad_conteo'      => $f['unidad'],
+            'cantidad'           => 0,
+        ) );
+    }
+
+    if ( $ok && $conteo_id ) {
+        $wpdb->query( 'COMMIT' );
+        return $conteo_id;
+    }
+    $wpdb->query( 'ROLLBACK' );
+    return false;
+}
+
 function invfacil_nombre_usuario( $user ) {
     if ( ! $user ) { return ''; }
     $nombre = trim( $user->first_name . ' ' . $user->last_name );

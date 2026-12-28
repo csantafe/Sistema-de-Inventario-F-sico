@@ -1,4 +1,4 @@
-# Inventario y Traslados Fácil (v7.1)
+# Inventario y Traslados Fácil (v7.4)
 
 Plugin de WordPress para inventarios físicos, traslados y recepciones ERP, pensado para usarse desde el celular.
 
@@ -17,3 +17,12 @@ Plugin de WordPress para inventarios físicos, traslados y recepciones ERP, pens
 Las firmas se dibujan en la pantalla del celular y quedan incrustadas en los PDF; no hay servicios externos de firma.
 Al terminar un inventario queda en estado `finalizado`, con PDF y TXT para el ERP.
 El encabezado de los formatos (organización, código, versión, fecha) se configura en *Ajustes → Inventario Fácil*.
+
+## Integración directa con SEVEN (opcional)
+En *Ajustes → Inventario Fácil* se puede configurar la conexión al SQL Server de SEVEN (servidor, puerto, base de datos, usuario, contraseña y código de empresa), con un botón para probarla.
+Cada *Punto de Atención* puede llevar su código de bodega de SEVEN (`BOD_CODI`). Con eso:
+- En *Inventarios → Nueva Asignación* se puede usar "Traer existencias de SEVEN" en vez de subir un CSV: trae las existencias y crea la asignación directamente.
+- En el *Histórico*, un inventario ya terminado puede enviarse con el botón "Enviar a SEVEN": inserta el ajuste de cada producto directamente en `IN_CCOFI`. Se intenta producto por producto (no todo-o-nada); si alguno falla, los demás igual se envían y queda disponible un informe de errores de cargue para ese inventario, con la opción de reintentar solo los que fallaron.
+- El archivo .txt sigue existiendo como respaldo, no como el mecanismo principal de carga.
+
+Esto requiere que el servidor donde corre WordPress tenga instalado el driver de PHP para SQL Server (`pdo_sqlsrv`); si no lo tiene, el plugin lo indica claramente en vez de fallar en silencio.

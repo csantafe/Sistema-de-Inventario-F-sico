@@ -29,8 +29,33 @@ function invfacil_sanitizar_ajustes( $entrada ) {
 
     $limpio['exigir_reconteo'] = ( isset( $entrada['exigir_reconteo'] ) && $entrada['exigir_reconteo'] === '1' ) ? '1' : '0';
 
+    $limpio['seven_host']     = isset( $entrada['seven_host'] ) ? sanitize_text_field( $entrada['seven_host'] ) : '';
+    $limpio['seven_puerto']   = isset( $entrada['seven_puerto'] ) ? preg_replace( '/\D/', '', $entrada['seven_puerto'] ) : '';
+    $limpio['seven_bd']       = isset( $entrada['seven_bd'] ) ? sanitize_text_field( $entrada['seven_bd'] ) : '';
+    $limpio['seven_usuario']  = isset( $entrada['seven_usuario'] ) ? sanitize_text_field( $entrada['seven_usuario'] ) : '';
+    $limpio['seven_emp_codi'] = isset( $entrada['seven_emp_codi'] ) ? sanitize_text_field( $entrada['seven_emp_codi'] ) : '';
+    // La contraseña se deja tal cual estaba si el campo llega vacío (el formulario nunca muestra la guardada).
+    if ( isset( $entrada['seven_clave'] ) && $entrada['seven_clave'] !== '' ) {
+        $limpio['seven_clave_cifrada'] = invfacil_seven_cifrar( $entrada['seven_clave'] );
+    } else {
+        $limpio['seven_clave_cifrada'] = isset( $actual['seven_clave_cifrada'] ) ? $actual['seven_clave_cifrada'] : '';
+    }
+
     return $limpio;
 }
+
+/** AJAX: botón "Probar conexión" de SEVEN en Ajustes. Solo para quien gestiona. */
+function invfacil_ajax_probar_seven() {
+    check_ajax_referer( 'invfacil_probar_seven', 'nonce' );
+    if ( ! invfacil_puede_gestionar() ) { wp_send_json_error( array( 'mensaje' => 'No tienes permiso.' ), 403 ); }
+
+    $resultado = invfacil_seven_probar_conexion();
+    if ( is_wp_error( $resultado ) ) {
+        wp_send_json_error( array( 'mensaje' => $resultado->get_error_message() ) );
+    }
+    wp_send_json_success( array( 'mensaje' => 'Conexión exitosa con SEVEN.' ) );
+}
+add_action( 'wp_ajax_invfacil_probar_seven', 'invfacil_ajax_probar_seven' );
 
 function invfacil_menu_ajustes() {
     add_options_page( 'Inventario Fácil', 'Inventario Fácil', 'manage_options', 'invfacil-ajustes', 'invfacil_pantalla_ajustes' );
@@ -95,8 +120,71 @@ function invfacil_pantalla_ajustes() {
                 </tr>
             </table>
 
+            <h2 class="title">Conexión directa con SEVEN</h2>
+            <p>Para traer existencias y enviar el ajuste del conteo directo a la base de datos de SEVEN (SQL Server), sin pasar por archivos manuales.</p>
+            <table class="form-table" role="presentation">
+                <tr>
+                    <th scope="row"><label for="seven_host">Servidor / host</label></th>
+                    <td><input type="text" id="seven_host" class="regular-text" name="invfacil_settings[seven_host]" value="<?php echo esc_attr( $v( 'seven_host' ) ); ?>" placeholder="Ej: 192.168.1.10 o seven.miclub.local"></td>
+                </tr>
+                <tr>
+                    <th scope="row"><label for="seven_puerto">Puerto</label></th>
+                    <td><input type="text" id="seven_puerto" class="small-text" name="invfacil_settings[seven_puerto]" value="<?php echo esc_attr( $v( 'seven_puerto', '1433' ) ); ?>"></td>
+                </tr>
+                <tr>
+                    <th scope="row"><label for="seven_bd">Base de datos</label></th>
+                    <td><input type="text" id="seven_bd" class="regular-text" name="invfacil_settings[seven_bd]" value="<?php echo esc_attr( $v( 'seven_bd' ) ); ?>"></td>
+                </tr>
+                <tr>
+                    <th scope="row"><label for="seven_usuario">Usuario SQL</label></th>
+                    <td><input type="text" id="seven_usuario" class="regular-text" name="invfacil_settings[seven_usuario]" value="<?php echo esc_attr( $v( 'seven_usuario' ) ); ?>"></td>
+                </tr>
+                <tr>
+                    <th scope="row"><label for="seven_clave">Contraseña SQL</label></th>
+                    <td>
+                        <input type="password" id="seven_clave" class="regular-text" name="invfacil_settings[seven_clave]" value="" autocomplete="new-password" placeholder="<?php echo $v( 'seven_clave_cifrada' ) !== '' ? '•••••••• (ya guardada, deje vacío para no cambiarla)' : ''; ?>">
+                        <p class="description">Se guarda cifrada. Déjela vacía para conservar la que ya está guardada.</p>
+                    </td>
+                </tr>
+                <tr>
+                    <th scope="row"><label for="seven_emp_codi">Código de empresa (EMP_CODI)</label></th>
+                    <td><input type="text" id="seven_emp_codi" class="small-text" name="invfacil_settings[seven_emp_codi]" value="<?php echo esc_attr( $v( 'seven_emp_codi' ) ); ?>"></td>
+                </tr>
+                <tr>
+                    <th scope="row">Probar</th>
+                    <td>
+                        <button type="button" id="invf-probar-seven" class="button">Probar conexión</button>
+                        <span id="invf-probar-seven-resultado" style="margin-left:10px;"></span>
+                        <p class="description">Guarde los cambios antes de probar, para que la prueba use los datos más recientes.</p>
+                    </td>
+                </tr>
+            </table>
+
             <?php submit_button(); ?>
         </form>
     </div>
+    <script>
+    (function () {
+        var btn = document.getElementById('invf-probar-seven');
+        if (!btn) { return; }
+        btn.addEventListener('click', function () {
+            var resultado = document.getElementById('invf-probar-seven-resultado');
+            resultado.textContent = 'Probando…';
+            var datos = new FormData();
+            datos.append('action', 'invfacil_probar_seven');
+            datos.append('nonce', <?php echo wp_json_encode( wp_create_nonce( 'invfacil_probar_seven' ) ); ?>);
+            fetch( <?php echo wp_json_encode( admin_url( 'admin-ajax.php' ) ); ?>, { method: 'POST', body: datos, credentials: 'same-origin' } )
+                .then(function (r) { return r.json(); })
+                .then(function (datos) {
+                    resultado.style.color = datos.success ? '#1a7f37' : '#d63638';
+                    resultado.textContent = (datos.data && datos.data.mensaje) ? datos.data.mensaje : 'Sin respuesta.';
+                })
+                .catch(function () {
+                    resultado.style.color = '#d63638';
+                    resultado.textContent = 'No se pudo hacer la prueba (error de red).';
+                });
+        });
+    })();
+    </script>
     <?php
 }
