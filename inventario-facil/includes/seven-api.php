@@ -35,21 +35,54 @@ function invfacil_seven_descifrar( $valor ) {
 
 /**
  * Abre una conexión PDO a SEVEN con los datos guardados en Ajustes.
+ * Soporta dos formas de conectar, elegida en Ajustes ("seven_tipo"):
+ *  - 'sqlsrv': driver nativo de SQL Server (pdo_sqlsrv), para un servidor propio
+ *    donde se pueda instalar ese driver.
+ *  - 'odbc': PDO + ODBC con FreeTDS, para hostings compartidos (ej. Hostinger)
+ *    que no permiten instalar pdo_sqlsrv pero sí traen pdo_odbc con un DSN
+ *    definido en un archivo .odbc.ini que el administrador del hosting arma
+ *    una sola vez (ver la sección de Ajustes para las instrucciones).
+ *
  * Devuelve un PDO o un WP_Error explicando qué falta o qué falló.
  */
 function invfacil_seven_conectar() {
+    $tipo  = invfacil_get_option( 'seven_tipo', 'sqlsrv' );
+    $user  = trim( (string) invfacil_get_option( 'seven_usuario' ) );
+    $clave = invfacil_seven_descifrar( invfacil_get_option( 'seven_clave_cifrada' ) );
+    $opciones_pdo = array(
+        PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
+        PDO::ATTR_EMULATE_PREPARES   => true, // asegura que los :parametros con nombre funcionen también por ODBC.
+    );
+
+    if ( $tipo === 'odbc' ) {
+        if ( ! class_exists( 'PDO' ) || ! in_array( 'odbc', PDO::getAvailableDrivers(), true ) ) {
+            return new WP_Error(
+                'invfacil_seven_driver',
+                'Este servidor no tiene habilitada la extensión PHP "pdo_odbc" (en Hostinger: hPanel → Avanzado → PHP Configuration → Extensiones → activar "odbc" y "pdo_odbc").'
+            );
+        }
+        $dsn_nombre = trim( (string) invfacil_get_option( 'seven_odbc_dsn' ) );
+        if ( $dsn_nombre === '' || $user === '' ) {
+            return new WP_Error( 'invfacil_seven_config', 'Falta configurar la conexión ODBC a SEVEN en Ajustes (nombre del DSN o usuario).' );
+        }
+        try {
+            return new PDO( "odbc:{$dsn_nombre}", $user, $clave, $opciones_pdo );
+        } catch ( PDOException $e ) {
+            return new WP_Error( 'invfacil_seven_conexion', 'No se pudo conectar a SEVEN por ODBC: ' . $e->getMessage() );
+        }
+    }
+
+    // Conexión directa por SQL Server (servidor propio, no hosting compartido).
     if ( ! class_exists( 'PDO' ) || ! in_array( 'sqlsrv', PDO::getAvailableDrivers(), true ) ) {
         return new WP_Error(
             'invfacil_seven_driver',
-            'Este servidor no tiene instalado el driver de SQL Server para PHP (pdo_sqlsrv). Hay que pedirle a quien administre el hosting que lo instale antes de poder conectar con SEVEN.'
+            'Este servidor no tiene instalado el driver de SQL Server para PHP (pdo_sqlsrv). Si el sitio está en Hostinger (u otro hosting compartido), use el modo de conexión "ODBC" en Ajustes en vez de este.'
         );
     }
 
     $host   = trim( (string) invfacil_get_option( 'seven_host' ) );
     $puerto = trim( (string) invfacil_get_option( 'seven_puerto', '1433' ) );
     $bd     = trim( (string) invfacil_get_option( 'seven_bd' ) );
-    $user   = trim( (string) invfacil_get_option( 'seven_usuario' ) );
-    $clave  = invfacil_seven_descifrar( invfacil_get_option( 'seven_clave_cifrada' ) );
 
     if ( $host === '' || $bd === '' || $user === '' ) {
         return new WP_Error( 'invfacil_seven_config', 'Falta configurar la conexión a SEVEN en Ajustes (servidor, base de datos o usuario).' );
@@ -57,7 +90,7 @@ function invfacil_seven_conectar() {
 
     try {
         $dsn = "sqlsrv:Server={$host},{$puerto};Database={$bd}";
-        return new PDO( $dsn, $user, $clave, array( PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION ) );
+        return new PDO( $dsn, $user, $clave, $opciones_pdo );
     } catch ( PDOException $e ) {
         return new WP_Error( 'invfacil_seven_conexion', 'No se pudo conectar a SEVEN: ' . $e->getMessage() );
     }
