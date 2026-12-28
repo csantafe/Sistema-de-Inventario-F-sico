@@ -13,78 +13,20 @@ function invfacil_procesar_envio_seven() {
         wp_die( 'La sesión del enlace expiró. Vuelva al histórico e intente de nuevo.', '', array( 'response' => 403 ) );
     }
 
-    global $wpdb;
     $conteo_id = absint( $_GET['enviar_seven'] );
-    $t_conteos = $wpdb->prefix . 'invfacil_conteos';
-    $t_items   = $wpdb->prefix . 'invfacil_conteo_items';
-    $t_puntos  = $wpdb->prefix . 'invfacil_puntos';
     $volver    = remove_query_arg( array( 'enviar_seven', 'invfacil_nonce' ), wp_get_referer() ? wp_get_referer() : admin_url( 'admin.php?page=invfacil-historico' ) );
 
-    $conteo = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM $t_conteos WHERE id = %d", $conteo_id ) );
-    if ( ! $conteo ) { wp_die( 'Inventario no encontrado.', '', array( 'response' => 404 ) ); }
-    if ( ! invfacil_estado_es_cerrado( $conteo->estado ) ) {
-        wp_die( 'El inventario aún no ha sido terminado.', '', array( 'response' => 409 ) );
+    $r = invfacil_seven_procesar_envio( $conteo_id );
+
+    if ( 'error' === $r['estado'] ) {
+        wp_die( esc_html( $r['mensaje'] ), 'No se pudo enviar a SEVEN', array( 'response' => 409 ) );
     }
-
-    $punto = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM $t_puntos WHERE id = %d", $conteo->punto_id ) );
-    if ( ! $punto || trim( (string) $punto->bodega_seven ) === '' ) {
-        wp_die( 'Esta sede no tiene configurado un código de bodega de SEVEN (en Puntos de Atención).', '', array( 'response' => 409 ) );
-    }
-
-    // Solo ítems con código real de ERP (los "sin código" quedan solo en el PDF) y que aún no se hayan enviado con éxito.
-    $items = $wpdb->get_results( $wpdb->prepare(
-        "SELECT * FROM $t_items WHERE conteo_id = %d AND codigo != '' AND estado_seven != 'enviado'", $conteo_id
-    ) );
-
-    if ( empty( $items ) ) {
+    if ( 'nada' === $r['estado'] ) {
         wp_safe_redirect( add_query_arg( array( 'seven_info' => 'nada' ), $volver ) );
         exit;
     }
 
-    $items_validos      = array();
-    $sin_codigo_interno = array();
-    foreach ( $items as $it ) {
-        if ( trim( (string) $it->codigo_interno ) === '' ) {
-            $sin_codigo_interno[] = $it;
-            continue;
-        }
-        $items_validos[] = array(
-            'id'             => (int) $it->id,
-            'codigo_interno' => $it->codigo_interno,
-            'uni_codi_seven' => $it->uni_codi_seven,
-            'cantidad'       => $it->cantidad,
-        );
-    }
-
-    $resultados = ! empty( $items_validos ) ? invfacil_seven_enviar_ajuste( $punto->bodega_seven, $items_validos ) : array();
-
-    if ( is_wp_error( $resultados ) ) {
-        wp_die( esc_html( $resultados->get_error_message() ), 'No se pudo enviar a SEVEN', array( 'response' => 502 ) );
-    }
-
-    $ok = 0;
-    $fallidos = 0;
-    foreach ( $resultados as $item_id => $r ) {
-        if ( $r['ok'] ) {
-            $wpdb->update( $t_items, array( 'estado_seven' => 'enviado', 'error_seven' => null ), array( 'id' => $item_id ) );
-            $ok++;
-        } else {
-            $wpdb->update( $t_items, array( 'estado_seven' => 'error', 'error_seven' => $r['error'] ), array( 'id' => $item_id ) );
-            $fallidos++;
-        }
-    }
-    foreach ( $sin_codigo_interno as $it ) {
-        $wpdb->update( $t_items, array(
-            'estado_seven' => 'error',
-            'error_seven'  => 'No se conoce el código interno (PRO_CONT) de este producto en SEVEN. Vuelva a traer las existencias de SEVEN para esta sede e intente de nuevo.',
-        ), array( 'id' => $it->id ) );
-        $fallidos++;
-    }
-
-    $wpdb->update( $t_conteos, array( 'fecha_envio_seven' => current_time( 'mysql' ) ), array( 'id' => $conteo_id ) );
-    invfacil_registrar_bitacora( "Envió a SEVEN el Inventario ID: #$conteo_id ($ok producto(s) OK, $fallidos con error)" );
-
-    wp_safe_redirect( add_query_arg( array( 'seven_ok' => $ok, 'seven_fallidos' => $fallidos ), $volver ) );
+    wp_safe_redirect( add_query_arg( array( 'seven_ok' => $r['exito'], 'seven_fallidos' => $r['fallidos'] ), $volver ) );
     exit;
 }
 add_action( 'init', 'invfacil_procesar_envio_seven' );
