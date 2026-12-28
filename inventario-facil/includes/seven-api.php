@@ -189,3 +189,92 @@ function invfacil_seven_enviar_ajuste( $bod_codi, $items ) {
     }
     return $resultados;
 }
+
+/**
+ * Procesa el envío a SEVEN de un conteo ya finalizado: valida que esté cerrado
+ * y que la sede tenga bodega de SEVEN, envía cada producto pendiente (los ya
+ * enviados con éxito no se repiten) y deja el resultado guardado por ítem.
+ *
+ * La usan tanto el botón del histórico en wp-admin como el del panel de
+ * front-end, para no duplicar esta lógica en los dos lugares.
+ *
+ * @return array{estado:string,mensaje:string,exito:int,fallidos:int}
+ *         estado es 'error' (no se pudo ni intentar), 'nada' (no había nada
+ *         pendiente) o 'procesado' (se intentó enviar, exito/fallidos cuentan).
+ */
+function invfacil_seven_procesar_envio( $conteo_id ) {
+    global $wpdb;
+    $t_conteos = $wpdb->prefix . 'invfacil_conteos';
+    $t_items   = $wpdb->prefix . 'invfacil_conteo_items';
+    $t_puntos  = $wpdb->prefix . 'invfacil_puntos';
+
+    $conteo = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM $t_conteos WHERE id = %d", $conteo_id ) );
+    if ( ! $conteo ) {
+        return array( 'estado' => 'error', 'mensaje' => 'Inventario no encontrado.', 'exito' => 0, 'fallidos' => 0 );
+    }
+    if ( ! invfacil_estado_es_cerrado( $conteo->estado ) ) {
+        return array( 'estado' => 'error', 'mensaje' => 'El inventario aún no ha sido terminado.', 'exito' => 0, 'fallidos' => 0 );
+    }
+
+    $punto = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM $t_puntos WHERE id = %d", $conteo->punto_id ) );
+    if ( ! $punto || trim( (string) $punto->bodega_seven ) === '' ) {
+        return array( 'estado' => 'error', 'mensaje' => 'Esta sede no tiene configurado un código de bodega de SEVEN.', 'exito' => 0, 'fallidos' => 0 );
+    }
+
+    // Solo ítems con código real de ERP (los "sin código" quedan solo en el PDF) y que aún no se hayan enviado con éxito.
+    $items = $wpdb->get_results( $wpdb->prepare(
+        "SELECT * FROM $t_items WHERE conteo_id = %d AND codigo != '' AND estado_seven != 'enviado'", $conteo_id
+    ) );
+
+    if ( empty( $items ) ) {
+        return array( 'estado' => 'nada', 'mensaje' => 'No había productos pendientes por enviar a SEVEN.', 'exito' => 0, 'fallidos' => 0 );
+    }
+
+    $items_validos      = array();
+    $sin_codigo_interno = array();
+    foreach ( $items as $it ) {
+        if ( trim( (string) $it->codigo_interno ) === '' ) {
+            $sin_codigo_interno[] = $it;
+            continue;
+        }
+        $items_validos[] = array(
+            'id'             => (int) $it->id,
+            'codigo_interno' => $it->codigo_interno,
+            'uni_codi_seven' => $it->uni_codi_seven,
+            'cantidad'       => $it->cantidad,
+        );
+    }
+
+    $resultados = ! empty( $items_validos ) ? invfacil_seven_enviar_ajuste( $punto->bodega_seven, $items_validos ) : array();
+
+    if ( is_wp_error( $resultados ) ) {
+        return array( 'estado' => 'error', 'mensaje' => $resultados->get_error_message(), 'exito' => 0, 'fallidos' => 0 );
+    }
+
+    $ok = 0;
+    $fallidos = 0;
+    foreach ( $resultados as $item_id => $r ) {
+        if ( $r['ok'] ) {
+            $wpdb->update( $t_items, array( 'estado_seven' => 'enviado', 'error_seven' => null ), array( 'id' => $item_id ) );
+            $ok++;
+        } else {
+            $wpdb->update( $t_items, array( 'estado_seven' => 'error', 'error_seven' => $r['error'] ), array( 'id' => $item_id ) );
+            $fallidos++;
+        }
+    }
+    foreach ( $sin_codigo_interno as $it ) {
+        $wpdb->update( $t_items, array(
+            'estado_seven' => 'error',
+            'error_seven'  => 'No se conoce el código interno (PRO_CONT) de este producto en SEVEN. Vuelva a traer las existencias de SEVEN para esta sede e intente de nuevo.',
+        ), array( 'id' => $it->id ) );
+        $fallidos++;
+    }
+
+    $wpdb->update( $t_conteos, array( 'fecha_envio_seven' => current_time( 'mysql' ) ), array( 'id' => $conteo_id ) );
+    invfacil_registrar_bitacora( "Envió a SEVEN el Inventario ID: #$conteo_id ($ok producto(s) OK, $fallidos con error)" );
+
+    $mensaje = "Envío a SEVEN: $ok producto(s) cargados correctamente";
+    $mensaje .= $fallidos > 0 ? ", $fallidos con error (descargue el informe de errores de cargue)." : '.';
+
+    return array( 'estado' => 'procesado', 'mensaje' => $mensaje, 'exito' => $ok, 'fallidos' => $fallidos );
+}

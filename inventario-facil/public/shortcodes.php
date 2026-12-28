@@ -529,12 +529,27 @@ function invfacil_render_panel_full( $modo = 'admin' ) {
         $procesado = true;
         $nombre = sanitize_text_field( invfacil_post( 'nombre_punto' ) );
         $jefe   = absint( invfacil_post( 'jefe_id', 0 ) );
+        $bodega_seven = sanitize_text_field( invfacil_post( 'bodega_seven' ) );
         if ( ! invfacil_nonce_valido( 'panel' ) ) { $mensaje = $expirado; }
         elseif ( $nombre === '' || ! invfacil_tiene_rol( 'invfacil_jefe', get_userdata( $jefe ) ) ) { $mensaje = invfacil_aviso( '⚠️ Indique un nombre y un jefe de punto válido.', 'warn' ); }
         else {
-            $wpdb->insert( $t_puntos, array( 'nombre_punto' => $nombre, 'jefe_id' => $jefe ) );
+            $wpdb->insert( $t_puntos, array( 'nombre_punto' => $nombre, 'jefe_id' => $jefe, 'bodega_seven' => $bodega_seven ) );
             invfacil_registrar_bitacora( "Creó el punto de atención '$nombre'" );
             $mensaje = invfacil_aviso( '✅ Punto de atención creado.' );
+        }
+        $mensaje .= invfacil_script_limpiar_historial();
+    }
+
+    // ---- Guardar bodega SEVEN de un punto --------------------------------
+    if ( $es_post && isset( $_POST['invfacil_guardar_bodega_seven'] ) ) {
+        $procesado = true;
+        $id = absint( invfacil_post( 'punto_id', 0 ) );
+        $bodega_seven = sanitize_text_field( invfacil_post( 'bodega_seven' ) );
+        if ( ! invfacil_nonce_valido( 'panel' ) ) { $mensaje = $expirado; }
+        else {
+            $wpdb->update( $t_puntos, array( 'bodega_seven' => $bodega_seven ), array( 'id' => $id ) );
+            invfacil_registrar_bitacora( "Actualizó la bodega SEVEN del punto #$id" );
+            $mensaje = invfacil_aviso( '✅ Bodega de SEVEN actualizada.' );
         }
         $mensaje .= invfacil_script_limpiar_historial();
     }
@@ -601,26 +616,72 @@ function invfacil_render_panel_full( $modo = 'admin' ) {
             } elseif ( $duplicado ) {
                 $mensaje = invfacil_aviso( '⚠️ Ya creó una asignación idéntica hace unos segundos. Se bloqueó el duplicado.', 'warn' );
             } else {
-                $wpdb->query( 'START TRANSACTION' );
-                $wpdb->insert( $t_conteos, array( 'punto_id' => $punto_id, 'verificador_id' => $verif_id, 'jefe_id' => $jefe_id, 'fecha_asignacion' => current_time( 'mysql' ), 'estado' => 'pendiente', 'intento' => 1 ) );
-                $conteo_id = (int) $wpdb->insert_id;
-                $ok = $conteo_id > 0;
-                foreach ( $filas as $f ) {
-                    if ( ! $ok ) { break; }
-                    $ok = false !== $wpdb->insert( $t_items, array(
-                        'conteo_id' => $conteo_id, 'codigo' => $f['codigo'], 'nombre_producto' => $f['nombre'],
-                        'cantidad_esperada' => $f['cantidad'], 'unidad_sistema' => $f['unidad'],
-                        'cantidad_ingresada' => 0, 'unidad_conteo' => $f['unidad'], 'cantidad' => 0,
-                    ) );
-                }
-                if ( $ok ) {
-                    $wpdb->query( 'COMMIT' );
+                $conteo_id = invfacil_crear_asignacion( $punto_id, $verif_id, $jefe_id, $filas );
+                if ( $conteo_id ) {
                     invfacil_registrar_bitacora( "Asignó inventario desde Frontend para la sede '{$punto->nombre_punto}' (" . count( $filas ) . ' productos)' );
                     $mensaje = invfacil_aviso( '✅ Asignación creada y enviada al verificador (' . count( $filas ) . ' productos).' );
                 } else {
-                    $wpdb->query( 'ROLLBACK' );
                     $mensaje = invfacil_aviso( 'No se pudo crear la asignación. Intente de nuevo.', 'error' );
                 }
+            }
+        }
+        $mensaje .= invfacil_script_limpiar_historial();
+    }
+
+    // ---- Traer existencias de SEVEN y asignar -----------------------------
+    if ( $es_post && isset( $_POST['invfacil_asignar_seven'] ) ) {
+        $procesado = true;
+        $punto_id = absint( invfacil_post( 'punto_id', 0 ) );
+        $verif_id = absint( invfacil_post( 'verificador_id', 0 ) );
+        $jefe_id  = absint( invfacil_post( 'jefe_id', 0 ) );
+        $punto    = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM $t_puntos WHERE id = %d", $punto_id ) );
+
+        if ( ! invfacil_nonce_valido( 'panel' ) ) { $mensaje = $expirado; }
+        elseif ( ! $punto || ! invfacil_tiene_rol( 'invfacil_verificador', get_userdata( $verif_id ) ) || ! invfacil_tiene_rol( 'invfacil_jefe', get_userdata( $jefe_id ) ) ) {
+            $mensaje = invfacil_aviso( '⚠️ Seleccione una sede, un verificador y un jefe de punto válidos.', 'warn' );
+        } elseif ( trim( (string) $punto->bodega_seven ) === '' ) {
+            $mensaje = invfacil_aviso( '⚠️ Esta sede no tiene configurado un código de bodega de SEVEN (BOD_CODI). Edítelo en "Sedes".', 'warn' );
+        } else {
+            $hace_30   = gmdate( 'Y-m-d H:i:s', current_time( 'timestamp' ) - 30 );
+            $duplicado = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM $t_conteos WHERE punto_id = %d AND verificador_id = %d AND fecha_asignacion > %s", $punto_id, $verif_id, $hace_30 ) );
+            $filas     = invfacil_seven_consultar_existencias( $punto->bodega_seven );
+
+            if ( $duplicado ) {
+                $mensaje = invfacil_aviso( '⚠️ Ya creó una asignación idéntica hace unos segundos. Se bloqueó el duplicado.', 'warn' );
+            } elseif ( is_wp_error( $filas ) ) {
+                $mensaje = invfacil_aviso( esc_html( $filas->get_error_message() ), 'error' );
+            } elseif ( empty( $filas ) ) {
+                $mensaje = invfacil_aviso( '⚠️ SEVEN no devolvió existencias para esa bodega.', 'warn' );
+            } else {
+                foreach ( $filas as $f ) {
+                    $wpdb->query( $wpdb->prepare(
+                        "REPLACE INTO $t_erp (codigo, nombre, codigo_interno, uni_codi_seven) VALUES (%s, %s, %s, %s)",
+                        $f['codigo'], $f['nombre'], $f['codigo_interno'], $f['uni_codi_seven']
+                    ) );
+                }
+                $conteo_id = invfacil_crear_asignacion( $punto_id, $verif_id, $jefe_id, $filas );
+                if ( $conteo_id ) {
+                    invfacil_registrar_bitacora( "Asignó inventario desde Frontend (existencias de SEVEN) para la sede '{$punto->nombre_punto}' (" . count( $filas ) . ' productos)' );
+                    $mensaje = invfacil_aviso( '✅ Existencias traídas de SEVEN y asignación creada (' . count( $filas ) . ' productos).' );
+                } else {
+                    $mensaje = invfacil_aviso( 'No se pudo crear la asignación. Intente de nuevo.', 'error' );
+                }
+            }
+        }
+        $mensaje .= invfacil_script_limpiar_historial();
+    }
+
+    // ---- Enviar a SEVEN (histórico) ---------------------------------------
+    if ( $es_post && isset( $_POST['invfacil_enviar_seven'] ) && $modo === 'admin' ) {
+        $procesado = true;
+        $conteo_id = absint( $_POST['invfacil_enviar_seven'] );
+        if ( ! invfacil_nonce_valido( 'panel' ) ) { $mensaje = $expirado; }
+        else {
+            $r = invfacil_seven_procesar_envio( $conteo_id );
+            if ( 'error' === $r['estado'] ) {
+                $mensaje = invfacil_aviso( '⚠️ ' . esc_html( $r['mensaje'] ), 'error' );
+            } else {
+                $mensaje = invfacil_aviso( ( $r['fallidos'] > 0 ? '⚠️ ' : '✅ ' ) . esc_html( $r['mensaje'] ), $r['fallidos'] > 0 ? 'warn' : 'ok' );
             }
         }
         $mensaje .= invfacil_script_limpiar_historial();
@@ -788,7 +849,8 @@ function invfacil_render_panel_full( $modo = 'admin' ) {
                         <?php foreach ( $puntos as $p ) : ?><option value="<?php echo (int) $p->id; ?>"><?php echo esc_html( $p->nombre_punto ); ?></option><?php endforeach; ?>
                     </select>
                     <label class="invf-label">Archivo base de la sede (CSV)</label>
-                    <input class="invf-input invf-file" type="file" name="csv_productos" accept=".csv,.txt" required>
+                    <input class="invf-input invf-file" type="file" name="csv_productos" accept=".csv,.txt">
+                    <p class="invf-muted">No es necesario si va a usar "Traer existencias de SEVEN" abajo.</p>
                     <label class="invf-label">Verificador asignado</label>
                     <select class="invf-select" name="verificador_id" required>
                         <option value="">Seleccionar verificador…</option>
@@ -799,7 +861,8 @@ function invfacil_render_panel_full( $modo = 'admin' ) {
                         <option value="">Seleccionar jefe…</option>
                         <?php foreach ( $jefes as $j ) : ?><option value="<?php echo (int) $j->ID; ?>"><?php echo esc_html( invfacil_nombre_usuario( $j ) ); ?></option><?php endforeach; ?>
                     </select>
-                    <button type="submit" name="invfacil_asignar" value="1" class="invf-btn invf-btn-primary invf-btn-block">Generar asignación</button>
+                    <button type="submit" name="invfacil_asignar" value="1" class="invf-btn invf-btn-primary invf-btn-block">Generar asignación con el archivo CSV</button>
+                    <button type="submit" name="invfacil_asignar_seven" value="1" formnovalidate class="invf-btn invf-btn-success invf-btn-block">🔗 Traer existencias de SEVEN y crear asignación</button>
                 </form>
             </section>
 
@@ -834,6 +897,8 @@ function invfacil_render_panel_full( $modo = 'admin' ) {
                         <option value="">Asignar jefe…</option>
                         <?php foreach ( $jefes as $j ) : ?><option value="<?php echo (int) $j->ID; ?>"><?php echo esc_html( invfacil_nombre_usuario( $j ) ); ?></option><?php endforeach; ?>
                     </select>
+                    <label class="invf-label">Código de bodega en SEVEN (BOD_CODI)</label>
+                    <input class="invf-input" type="text" name="bodega_seven" placeholder="Ej: 13" maxlength="50">
                     <button type="submit" name="invfacil_crear_punto" value="1" class="invf-btn invf-btn-warn invf-btn-block">Agregar sede</button>
                 </form>
             </section>
@@ -841,13 +906,21 @@ function invfacil_render_panel_full( $modo = 'admin' ) {
             <h3 class="invf-h3">Sedes registradas</h3>
             <div class="invf-table-wrap">
                 <table class="invf-table">
-                    <thead><tr><th>ID</th><th>Nombre</th><th>Jefe responsable</th><th class="invf-right">Acciones</th></tr></thead>
+                    <thead><tr><th>ID</th><th>Nombre</th><th>Jefe responsable</th><th>Bodega SEVEN (BOD_CODI)</th><th class="invf-right">Acciones</th></tr></thead>
                     <tbody>
                     <?php foreach ( $puntos as $p ) : $jefe = get_userdata( intval( $p->jefe_id ) ); ?>
                         <tr>
                             <td data-label="ID">#<?php echo (int) $p->id; ?></td>
                             <td data-label="Nombre"><strong><?php echo esc_html( $p->nombre_punto ); ?></strong></td>
                             <td data-label="Jefe"><?php echo $jefe ? esc_html( invfacil_nombre_usuario( $jefe ) ) : '<span class="invf-text-danger">No asignado</span>'; ?></td>
+                            <td data-label="Bodega SEVEN">
+                                <form method="post" class="invf-inline">
+                                    <?php echo invfacil_campo_nonce( 'panel' ); ?>
+                                    <input type="hidden" name="punto_id" value="<?php echo (int) $p->id; ?>">
+                                    <input class="invf-input" style="width:90px;display:inline-block;" type="text" name="bodega_seven" value="<?php echo esc_attr( $p->bodega_seven ); ?>" placeholder="BOD_CODI" maxlength="50">
+                                    <button type="submit" name="invfacil_guardar_bodega_seven" value="1" class="invf-btn invf-btn-ghost invf-btn-sm">Guardar</button>
+                                </form>
+                            </td>
                             <td data-label="Acciones" class="invf-right">
                                 <form method="post" class="invf-inline" data-confirmar="¿Eliminar la sede definitivamente?">
                                     <?php echo invfacil_campo_nonce( 'panel' ); ?>
@@ -857,7 +930,7 @@ function invfacil_render_panel_full( $modo = 'admin' ) {
                             </td>
                         </tr>
                     <?php endforeach; ?>
-                    <?php if ( empty( $puntos ) ) : ?><tr><td colspan="4" class="invf-empty">No hay sedes creadas.</td></tr><?php endif; ?>
+                    <?php if ( empty( $puntos ) ) : ?><tr><td colspan="5" class="invf-empty">No hay sedes creadas.</td></tr><?php endif; ?>
                     </tbody>
                 </table>
             </div>
@@ -887,6 +960,17 @@ function invfacil_render_panel_full( $modo = 'admin' ) {
                         $sede   = isset( $nombres_pt[ $h->punto_id ] ) ? $nombres_pt[ $h->punto_id ] : '';
                         $v_user = get_userdata( intval( $h->verificador_id ) );
                         $cerrado = invfacil_estado_es_cerrado( $h->estado );
+                        $tiene_bodega_seven = false;
+                        $pendientes_seven   = 0;
+                        $fallidos_seven     = 0;
+                        if ( $cerrado && $modo === 'admin' ) {
+                            $pto_seven = $wpdb->get_row( $wpdb->prepare( "SELECT bodega_seven FROM $t_puntos WHERE id = %d", $h->punto_id ) );
+                            $tiene_bodega_seven = $pto_seven && trim( (string) $pto_seven->bodega_seven ) !== '';
+                            if ( $tiene_bodega_seven ) {
+                                $pendientes_seven = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM $t_items WHERE conteo_id = %d AND codigo != '' AND estado_seven != 'enviado'", $h->id ) );
+                                $fallidos_seven   = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM $t_items WHERE conteo_id = %d AND estado_seven = 'error'", $h->id ) );
+                            }
+                        }
                     ?>
                         <tr class="invf-fila-hist" data-sede="<?php echo esc_attr( mb_strtolower( $sede ) ); ?>" data-fecha="<?php echo esc_attr( gmdate( 'Y-m-d', strtotime( $h->fecha_asignacion ) ) ); ?>">
                             <td data-label="Fecha" class="fecha-pc-local" data-fechaserver="<?php echo esc_attr( $h->fecha_asignacion ); ?>"><?php echo esc_html( date_i18n( 'd/m/Y H:i', strtotime( $h->fecha_asignacion ) ) ); ?></td>
@@ -902,6 +986,20 @@ function invfacil_render_panel_full( $modo = 'admin' ) {
                                     <div class="invf-acciones">
                                         <a class="invf-btn invf-btn-ghost invf-btn-sm" target="_blank" rel="noopener" href="<?php echo esc_url( add_query_arg( 'descargar_pdf_inventario', $h->id, home_url( '/' ) ) ); ?>">📄 PDF</a>
                                         <a class="invf-btn invf-btn-ghost invf-btn-sm" href="<?php echo esc_url( add_query_arg( 'exportar_csv_erp', $h->id, home_url( '/' ) ) ); ?>">📊 TXT ERP</a>
+                                        <?php if ( $tiene_bodega_seven ) : ?>
+                                            <?php if ( $pendientes_seven > 0 ) : ?>
+                                                <form method="post" class="invf-inline" data-confirmar="¿Enviar este conteo directo a SEVEN?">
+                                                    <?php echo invfacil_campo_nonce( 'panel' ); ?>
+                                                    <input type="hidden" name="invfacil_enviar_seven" value="<?php echo (int) $h->id; ?>">
+                                                    <button type="submit" class="invf-btn invf-btn-primary invf-btn-sm">🔗 Enviar a SEVEN<?php if ( $h->fecha_envio_seven ) : ?> (reintentar)<?php endif; ?></button>
+                                                </form>
+                                            <?php elseif ( $h->fecha_envio_seven ) : ?>
+                                                <span class="invf-badge invf-badge-ok">✅ Enviado a SEVEN</span>
+                                            <?php endif; ?>
+                                            <?php if ( $fallidos_seven > 0 ) : ?>
+                                                <a class="invf-btn invf-btn-danger invf-btn-sm" href="<?php echo esc_url( add_query_arg( 'informe_seven', $h->id, home_url( '/' ) ) ); ?>">⚠️ Informe de errores (<?php echo $fallidos_seven; ?>)</a>
+                                            <?php endif; ?>
+                                        <?php endif; ?>
                                     </div>
                                 <?php else : ?>
                                     <div class="invf-acciones">
