@@ -29,9 +29,11 @@ function invfacil_sanitizar_ajustes( $entrada ) {
 
     $limpio['exigir_reconteo'] = ( isset( $entrada['exigir_reconteo'] ) && $entrada['exigir_reconteo'] === '1' ) ? '1' : '0';
 
+    $limpio['seven_tipo']     = ( isset( $entrada['seven_tipo'] ) && $entrada['seven_tipo'] === 'odbc' ) ? 'odbc' : 'sqlsrv';
     $limpio['seven_host']     = isset( $entrada['seven_host'] ) ? sanitize_text_field( $entrada['seven_host'] ) : '';
     $limpio['seven_puerto']   = isset( $entrada['seven_puerto'] ) ? preg_replace( '/\D/', '', $entrada['seven_puerto'] ) : '';
     $limpio['seven_bd']       = isset( $entrada['seven_bd'] ) ? sanitize_text_field( $entrada['seven_bd'] ) : '';
+    $limpio['seven_odbc_dsn'] = isset( $entrada['seven_odbc_dsn'] ) ? sanitize_text_field( $entrada['seven_odbc_dsn'] ) : '';
     $limpio['seven_usuario']  = isset( $entrada['seven_usuario'] ) ? sanitize_text_field( $entrada['seven_usuario'] ) : '';
     $limpio['seven_emp_codi'] = isset( $entrada['seven_emp_codi'] ) ? sanitize_text_field( $entrada['seven_emp_codi'] ) : '';
     // La contraseña se deja tal cual estaba si el campo llega vacío (el formulario nunca muestra la guardada).
@@ -124,16 +126,34 @@ function invfacil_pantalla_ajustes() {
             <p>Para traer existencias y enviar el ajuste del conteo directo a la base de datos de SEVEN (SQL Server), sin pasar por archivos manuales.</p>
             <table class="form-table" role="presentation">
                 <tr>
+                    <th scope="row">Tipo de conexión</th>
+                    <td>
+                        <label style="margin-right:20px;"><input type="radio" name="invfacil_settings[seven_tipo]" value="sqlsrv" id="seven_tipo_sqlsrv" <?php checked( $v( 'seven_tipo', 'sqlsrv' ), 'sqlsrv' ); ?>> SQL Server directo (servidor propio, ej. en la red del club)</label><br>
+                        <label><input type="radio" name="invfacil_settings[seven_tipo]" value="odbc" id="seven_tipo_odbc" <?php checked( $v( 'seven_tipo', 'sqlsrv' ), 'odbc' ); ?>> ODBC (hosting compartido, ej. Hostinger)</label>
+                    </td>
+                </tr>
+                <tr class="invf-seven-sqlsrv">
                     <th scope="row"><label for="seven_host">Servidor / host</label></th>
                     <td><input type="text" id="seven_host" class="regular-text" name="invfacil_settings[seven_host]" value="<?php echo esc_attr( $v( 'seven_host' ) ); ?>" placeholder="Ej: 192.168.1.10 o seven.miclub.local"></td>
                 </tr>
-                <tr>
+                <tr class="invf-seven-sqlsrv">
                     <th scope="row"><label for="seven_puerto">Puerto</label></th>
                     <td><input type="text" id="seven_puerto" class="small-text" name="invfacil_settings[seven_puerto]" value="<?php echo esc_attr( $v( 'seven_puerto', '1433' ) ); ?>"></td>
                 </tr>
-                <tr>
+                <tr class="invf-seven-sqlsrv">
                     <th scope="row"><label for="seven_bd">Base de datos</label></th>
                     <td><input type="text" id="seven_bd" class="regular-text" name="invfacil_settings[seven_bd]" value="<?php echo esc_attr( $v( 'seven_bd' ) ); ?>"></td>
+                </tr>
+                <tr class="invf-seven-odbc">
+                    <th scope="row"><label for="seven_odbc_dsn">Nombre del DSN (ODBC)</label></th>
+                    <td>
+                        <input type="text" id="seven_odbc_dsn" class="regular-text" name="invfacil_settings[seven_odbc_dsn]" value="<?php echo esc_attr( $v( 'seven_odbc_dsn' ) ); ?>" placeholder="Ej: mssql_odbc">
+                        <p class="description">
+                            Es el nombre de la sección que se crea <strong>una sola vez</strong> en un archivo <code>.odbc.ini</code> en la raíz del hosting (en Hostinger: Administrador de archivos, en la carpeta raíz de la cuenta, no dentro de WordPress), con algo así:
+                            <br><code>[mssql_odbc]<br>Driver = FreeTDS<br>Server = (host o IP del servidor de SEVEN)<br>Port = 1433<br>Database = (nombre de la base de datos)</code>
+                            <br>Además hay que activar las extensiones PHP <code>odbc</code> y <code>pdo_odbc</code> en el panel de hosting (en Hostinger: hPanel → Avanzado → PHP Configuration → Extensiones). El usuario y la contraseña de abajo se usan igual en ambos modos.
+                        </p>
+                    </td>
                 </tr>
                 <tr>
                     <th scope="row"><label for="seven_usuario">Usuario SQL</label></th>
@@ -164,6 +184,18 @@ function invfacil_pantalla_ajustes() {
         </form>
     </div>
     <script>
+    (function () {
+        function actualizarFilasSeven() {
+            var esOdbc = document.getElementById('seven_tipo_odbc') && document.getElementById('seven_tipo_odbc').checked;
+            document.querySelectorAll('.invf-seven-sqlsrv').forEach(function (fila) { fila.style.display = esOdbc ? 'none' : ''; });
+            document.querySelectorAll('.invf-seven-odbc').forEach(function (fila) { fila.style.display = esOdbc ? '' : 'none'; });
+        }
+        ['seven_tipo_sqlsrv', 'seven_tipo_odbc'].forEach(function (id) {
+            var el = document.getElementById(id);
+            if (el) { el.addEventListener('change', actualizarFilasSeven); }
+        });
+        actualizarFilasSeven();
+    })();
     (function () {
         var btn = document.getElementById('invf-probar-seven');
         if (!btn) { return; }
