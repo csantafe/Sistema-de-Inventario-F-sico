@@ -36,6 +36,27 @@ function invfacil_sanitizar_ajustes( $entrada ) {
     $limpio['seven_odbc_dsn'] = isset( $entrada['seven_odbc_dsn'] ) ? sanitize_text_field( $entrada['seven_odbc_dsn'] ) : '';
     $limpio['seven_usuario']  = isset( $entrada['seven_usuario'] ) ? sanitize_text_field( $entrada['seven_usuario'] ) : '';
     $limpio['seven_emp_codi'] = isset( $entrada['seven_emp_codi'] ) ? sanitize_text_field( $entrada['seven_emp_codi'] ) : '';
+
+    // Ajuste adicional en IN_COFIN (requerido por algunos clientes de SEVEN, no todos).
+    $limpio['seven_cofin_activo'] = ( isset( $entrada['seven_cofin_activo'] ) && $entrada['seven_cofin_activo'] === '1' ) ? '1' : '0';
+
+    // Valores que el experto de SEVEN marca como "fijos", pero que pueden variar de un cliente de SEVEN a otro.
+    $fijos_defecto = array(
+        'seven_ccofi_ntag'     => '2',
+        'seven_cofin_ubi_cont' => '91',
+        'seven_cofin_lot_cont' => '0',
+        'seven_cofin_ntag'     => '2',
+        'seven_cofin_inre'     => 'R',
+        'seven_cofin_taju'     => 'X',
+        'seven_cofin_lot_esta' => 'A',
+        'seven_cofin_origen'   => 'S',
+        'seven_cofin_ite_cont' => '8',
+        'seven_cofin_tru_cont' => '36',
+    );
+    foreach ( $fijos_defecto as $clave => $defecto ) {
+        $limpio[ $clave ] = isset( $entrada[ $clave ] ) && $entrada[ $clave ] !== '' ? sanitize_text_field( $entrada[ $clave ] ) : $defecto;
+    }
+
     // La contraseña se deja tal cual estaba si el campo llega vacío (el formulario nunca muestra la guardada).
     if ( isset( $entrada['seven_clave'] ) && $entrada['seven_clave'] !== '' ) {
         $limpio['seven_clave_cifrada'] = invfacil_seven_cifrar( $entrada['seven_clave'] );
@@ -169,6 +190,30 @@ function invfacil_pantalla_ajustes() {
                 <tr>
                     <th scope="row"><label for="seven_emp_codi">Código de empresa (EMP_CODI)</label></th>
                     <td><input type="text" id="seven_emp_codi" class="small-text" name="invfacil_settings[seven_emp_codi]" value="<?php echo esc_attr( $v( 'seven_emp_codi' ) ); ?>"></td>
+                </tr>
+                <tr>
+                    <th scope="row"><label for="seven_cofin_activo">Registro adicional en IN_COFIN</label></th>
+                    <td>
+                        <label><input type="checkbox" id="seven_cofin_activo" name="invfacil_settings[seven_cofin_activo]" value="1" <?php checked( $v( 'seven_cofin_activo', '0' ), '1' ); ?>> Este cliente de SEVEN requiere además crear un registro en <code>IN_COFIN</code> al enviar un ajuste (algunos clientes de SEVEN lo piden, otros no).</label>
+                    </td>
+                </tr>
+                <tr>
+                    <th scope="row">Valores fijos avanzados</th>
+                    <td>
+                        <p class="description">El experto de SEVEN dice que estos valores son fijos, pero pueden cambiar de un cliente de SEVEN a otro. No los toque salvo que el experto le indique otros.</p>
+                        <table class="form-table" style="margin-top:0;">
+                            <tr><th scope="row"><label for="seven_ccofi_ntag">IN_CCOFI.COF_NTAG</label></th><td><input type="text" id="seven_ccofi_ntag" class="small-text" name="invfacil_settings[seven_ccofi_ntag]" value="<?php echo esc_attr( $v( 'seven_ccofi_ntag', '2' ) ); ?>"></td></tr>
+                            <tr><th scope="row"><label for="seven_cofin_ubi_cont">IN_COFIN.UBI_CONT</label></th><td><input type="text" id="seven_cofin_ubi_cont" class="small-text" name="invfacil_settings[seven_cofin_ubi_cont]" value="<?php echo esc_attr( $v( 'seven_cofin_ubi_cont', '91' ) ); ?>"></td></tr>
+                            <tr><th scope="row"><label for="seven_cofin_lot_cont">IN_COFIN.LOT_CONT</label></th><td><input type="text" id="seven_cofin_lot_cont" class="small-text" name="invfacil_settings[seven_cofin_lot_cont]" value="<?php echo esc_attr( $v( 'seven_cofin_lot_cont', '0' ) ); ?>"></td></tr>
+                            <tr><th scope="row"><label for="seven_cofin_ntag">IN_COFIN.COF_NTAG</label></th><td><input type="text" id="seven_cofin_ntag" class="small-text" name="invfacil_settings[seven_cofin_ntag]" value="<?php echo esc_attr( $v( 'seven_cofin_ntag', '2' ) ); ?>"></td></tr>
+                            <tr><th scope="row"><label for="seven_cofin_inre">IN_COFIN.COF_INRE</label></th><td><input type="text" id="seven_cofin_inre" class="small-text" name="invfacil_settings[seven_cofin_inre]" value="<?php echo esc_attr( $v( 'seven_cofin_inre', 'R' ) ); ?>"></td></tr>
+                            <tr><th scope="row"><label for="seven_cofin_taju">IN_COFIN.COF_TAJU</label></th><td><input type="text" id="seven_cofin_taju" class="small-text" name="invfacil_settings[seven_cofin_taju]" value="<?php echo esc_attr( $v( 'seven_cofin_taju', 'X' ) ); ?>"></td></tr>
+                            <tr><th scope="row"><label for="seven_cofin_lot_esta">IN_COFIN.LOT_ESTA</label></th><td><input type="text" id="seven_cofin_lot_esta" class="small-text" name="invfacil_settings[seven_cofin_lot_esta]" value="<?php echo esc_attr( $v( 'seven_cofin_lot_esta', 'A' ) ); ?>"></td></tr>
+                            <tr><th scope="row"><label for="seven_cofin_origen">IN_COFIN.COF_ORIG</label></th><td><input type="text" id="seven_cofin_origen" class="small-text" name="invfacil_settings[seven_cofin_origen]" value="<?php echo esc_attr( $v( 'seven_cofin_origen', 'S' ) ); ?>"></td></tr>
+                            <tr><th scope="row"><label for="seven_cofin_ite_cont">IN_COFIN.ITE_CONT</label></th><td><input type="text" id="seven_cofin_ite_cont" class="small-text" name="invfacil_settings[seven_cofin_ite_cont]" value="<?php echo esc_attr( $v( 'seven_cofin_ite_cont', '8' ) ); ?>"></td></tr>
+                            <tr><th scope="row"><label for="seven_cofin_tru_cont">IN_COFIN.TRU_CONT</label></th><td><input type="text" id="seven_cofin_tru_cont" class="small-text" name="invfacil_settings[seven_cofin_tru_cont]" value="<?php echo esc_attr( $v( 'seven_cofin_tru_cont', '36' ) ); ?>"></td></tr>
+                        </table>
+                    </td>
                 </tr>
                 <tr>
                     <th scope="row">Probar</th>
